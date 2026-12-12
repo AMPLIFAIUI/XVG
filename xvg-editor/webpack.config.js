@@ -16,7 +16,10 @@ module.exports = {
     rules: [
       {
         test: /\.wasm$/,
-        type: 'webassembly/async',
+        // wasm-bindgen's JS glue owns instantiation and supplies the `wbg`
+        // imports. Emit the binary as a URL asset instead of parsing it as a
+        // standalone WebAssembly module with an unresolved `wbg` dependency.
+        type: 'asset/resource',
       },
       {
         test: /\.css$/i,
