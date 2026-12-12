@@ -5300,7 +5300,7 @@ function __xvg_loadImage(url, onload, onerror){
     }
   }
 
-  async function {
+  async function debugEngineStatus() {
     showNotification('Checking engine status...', 'info');
     
     try {
@@ -5387,7 +5387,7 @@ function __xvg_loadImage(url, onload, onerror){
     }
   }
 
-  async function {
+  async function testEngineConnections() {
     showNotification('Testing engine connections...', 'info');
     
     try {
@@ -8348,7 +8348,7 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
   /* =============================
    * Test Functions for Debugging
    * ============================= */
-  function {
+  function addTestShapes() {
     // Create a test rectangle
     const testRect = {
       type: 'rectangle',
@@ -8452,7 +8452,7 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
   };
 
   // Add 3D demo function
-  function {
+  function add3DDemo() {
     
     // Create a 3D rectangle
     const rect3D = {
