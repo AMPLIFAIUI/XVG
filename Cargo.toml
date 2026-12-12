@@ -1,12 +1,15 @@
 [workspace]
 members = [
+    "xvg-runtime",
     "xvg-core",
     "xvg-cli", 
     "xvg-py",
-    "xvg-ffi"
+    "xvg-ffi",
+    "xvg-wasm",
+    "xvg-thumbnail-handler",
+    "xvg-desktop/src-tauri",
 ]
 exclude = [
-    "xvg-wasm"
 ]
 resolver = "2"
 

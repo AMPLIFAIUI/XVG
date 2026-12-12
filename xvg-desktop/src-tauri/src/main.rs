@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use tauri::Manager;
 use xvg_core::*;
 use std::sync::Arc;
@@ -24,6 +26,8 @@ async fn main() {
     ));
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .manage(bridge)
         .invoke_handler(tauri::generate_handler![
             xvg_bridge::open_file,
