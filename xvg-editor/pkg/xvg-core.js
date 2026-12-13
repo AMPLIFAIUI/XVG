@@ -4426,6 +4426,13 @@ function __xvg_loadImage(url, onload, onerror){
     toggleGuideLock
   });
 
+  function selectTool(tool) { const aliases = { pan: 'grab', brush: 'pen', textbox: 'text', triangle: 'polygon' }; const selected = aliases[tool] || tool; setTool(selected); document.querySelectorAll('.tool-btn').forEach(button => button.classList.toggle('active', button.getAttribute('onclick')?.includes(`'${tool}'`))); return selected; }
+  function toggleToolCategory(category) { const content = document.getElementById(`${category}-tools`); if (!content) return false; const collapsed = content.classList.toggle('collapsed'); content.style.display = collapsed ? 'none' : ''; return !collapsed; }
+  function setTextStyle(styleName) { const indices = appState.selectedPaths || []; const paths = indices.map(index => appState.paths[index]).filter(path => path?.type === 'text'); if (!paths.length) return showNotification('Select text first', 'warning'); pushUndo(`text ${styleName}`); paths.forEach(path => { path.style = path.style || {}; path.style.text = path.style.text || {}; path.style.text[styleName] = !path.style.text[styleName]; }); appState.isModified = true; renderCanvas(); return true; }
+  function openFontDialog() { const path = (appState.selectedPaths || []).map(index => appState.paths[index]).find(item => item?.type === 'text'); if (!path) return showNotification('Select text first', 'warning'); const family = window.prompt('Font family:', path.style?.text?.fontFamily || 'Arial'); if (!family) return false; const size = window.prompt('Font size:', String(path.style?.text?.fontSize || 16)); path.style = path.style || {}; path.style.text = { ...(path.style.text || {}), fontFamily: family, fontSize: Number(size) > 0 ? Number(size) : 16 }; appState.isModified = true; renderCanvas(); return true; }
+  function about() { showNotification('XVG Editor — XVG v3 vector editor', 'info'); }
+  function validateXVG() { try { const bytes = window.encodeEditorState ? window.encodeEditorState(appState) : null; if (!bytes || !window.decodeEditorState) throw new Error('File codec is not initialized'); window.decodeEditorState(bytes); showNotification('Current document is a valid XVG v3 document', 'success'); return true; } catch (error) { showNotification(`XVG validation failed: ${error.message}`, 'error'); return false; } }
+  function showXVGInfo() { const info = `${appState.filename || appState.currentFilename || 'Untitled.xvg'} — ${appState.paths.length} paths, ${(appState.images || []).length} images, ${(appState.layers || []).length} layers`; showNotification(info, 'info'); return info; }
   function toggleGridMode() { appState.grid.mode = appState.grid.mode === 'canvas' ? 'static' : 'canvas'; renderCanvas(); showNotification(`Grid mode: ${appState.grid.mode}`, 'info'); }
   function setSubtleGrid() { appState.grid.color = 'rgba(0,0,0,0.16)'; appState.grid.majorLineColor = 'rgba(50,50,50,0.35)'; appState.grid.minorLineColor = 'rgba(30,30,30,0.16)'; renderCanvas(); }
   function setNormalGrid() { appState.grid.color = 'rgba(0,0,0,0.3)'; appState.grid.majorLineColor = 'rgba(50,50,50,0.8)'; appState.grid.minorLineColor = 'rgba(30,30,30,0.4)'; renderCanvas(); }
@@ -5526,7 +5533,7 @@ fn main() -> @location(0) vec4<f32> {
     startGuideCreation,
     // Missing functions that HTML onclick handlers need
     undo, redo, copy, cut, paste, deleteSelected, selectAll, deselectAll,
-    zoomIn, zoomOut, fitToView, actualSize, autoFitToView, toggleGridMode, setSubtleGrid, setNormalGrid, toggleRulers, toggleGuides, showPanel, openSDFPanel, open3DPanel, openShaderPanel, trainSDF, evaluateSDF, exportSDF, updateSDFSmoothness, generate3DMesh, export3D, saveShader,
+    zoomIn, zoomOut, fitToView, actualSize, autoFitToView, toggleGridMode, setSubtleGrid, setNormalGrid, toggleRulers, toggleGuides, selectTool, toggleToolCategory, setTextStyle, openFontDialog, about, validateXVG, showXVGInfo, showPanel, openSDFPanel, open3DPanel, openShaderPanel, trainSDF, evaluateSDF, exportSDF, updateSDFSmoothness, generate3DMesh, export3D, saveShader,
     closeAllMenus, toggleMenu,
     // Canvas management
     markCanvasDirty,
@@ -8893,7 +8900,7 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
     testAllEngines, addTestShapes, add3DDemo,
     // Missing functions that HTML onclick handlers need
     undo, redo, copy, cut, paste, deleteSelected, selectAll, deselectAll,
-    zoomIn, zoomOut, fitToView, actualSize, autoFitToView, toggleGridMode, setSubtleGrid, setNormalGrid, toggleRulers, toggleGuides, showPanel, openSDFPanel, open3DPanel, openShaderPanel, trainSDF, evaluateSDF, exportSDF, updateSDFSmoothness, generate3DMesh, export3D, saveShader,
+    zoomIn, zoomOut, fitToView, actualSize, autoFitToView, toggleGridMode, setSubtleGrid, setNormalGrid, toggleRulers, toggleGuides, selectTool, toggleToolCategory, setTextStyle, openFontDialog, about, validateXVG, showXVGInfo, showPanel, openSDFPanel, open3DPanel, openShaderPanel, trainSDF, evaluateSDF, exportSDF, updateSDFSmoothness, generate3DMesh, export3D, saveShader,
     closeAllMenus, toggleMenu,
     // Canvas management
     markCanvasDirty,
