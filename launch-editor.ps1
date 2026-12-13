@@ -1,47 +1,33 @@
 # Launch XVG Editor on a specific port (default 8000)
-# - Kills any process using the port first
+# - Refuses to start if the requested port is already in use
 # - Starts the Node static server with proper WASM headers
-# - Handles Ctrl+C to gracefully kill the server
+# - Handles Ctrl+C to stop the server started by this script
 
 param(
     [int]$Port = 8000
 )
 
-# Function to kill process on specified port
-function Kill-PortProcess {
+# Function to check whether the requested port already has a listener
+function Test-PortInUse {
     param([int]$PortNumber)
     try {
-        $portPids = Get-NetTCPConnection -LocalPort $PortNumber -ErrorAction SilentlyContinue |
-            Select-Object -ExpandProperty OwningProcess -Unique
-        if ($portPids) {
-            Write-Host "Killing process(es) on port $PortNumber (PID(s): $($portPids -join ', '))..." -ForegroundColor Yellow
-            $portPids | ForEach-Object {
-                try {
-                    Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue
-                    Write-Host "Successfully killed process $_" -ForegroundColor Green
-                } catch {
-                    Write-Host "Warning: Could not kill process $_" -ForegroundColor Red
-                }
-            }
-            Start-Sleep -Seconds 1
-        } else {
-            Write-Host "No processes found on port $PortNumber" -ForegroundColor Gray
-        }
+        return [bool](Get-NetTCPConnection -LocalPort $PortNumber -State Listen -ErrorAction SilentlyContinue)
     } catch {
-        Write-Host "Warning: Could not check processes on port $PortNumber" -ForegroundColor Red
+        throw "Could not check whether port $PortNumber is available: $($_.Exception.Message)"
     }
 }
 
 Write-Host "Starting XVG Editor on port $Port..." -ForegroundColor Cyan
-Write-Host "Press Ctrl+C to stop the server and kill processes on port $Port" -ForegroundColor Gray
+Write-Host "Press Ctrl+C to stop the server started by this script" -ForegroundColor Gray
 
 # Move to editor directory (relative to this script)
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-$editorDir = Join-Path $scriptDir "xvg editor"
+$editorDir = Join-Path $scriptDir "xvg-editor"
 Set-Location $editorDir
 
-# Kill any process using the port
-Kill-PortProcess -PortNumber $Port
+if (Test-PortInUse -PortNumber $Port) {
+    throw "Port $Port is already in use. No process was stopped; choose a different port or stop it yourself."
+}
 
 # Ensure Node is available
 try { node -v | Out-Null } catch { throw "Node.js is required but not found in PATH." }
@@ -82,9 +68,8 @@ try {
     # Handle other exceptions
     Write-Host "`nError occurred: $($_.Exception.Message)" -ForegroundColor Red
 } finally {
-    # Always cleanup: kill any remaining processes on the port
+    # Stop only the background job created by this script; never kill an unrelated port owner
     Write-Host "Performing cleanup..." -ForegroundColor Cyan
-    Kill-PortProcess -PortNumber $Port
 
     # Also stop the background job if it exists
     if ($serverJob -and (Get-Job -Id $serverJob.Id -ErrorAction SilentlyContinue)) {

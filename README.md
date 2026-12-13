@@ -32,7 +32,7 @@ XVG is a modern binary vector graphics format built for infinite resolution, rea
 ```
 XVG/
 ├── xvg-core/          # All engines implemented and tested
-├── xvg editor/        # UI with real engine integration
+├── xvg-editor/        # Canonical web editor
 ├── xvg-desktop/       # Tauri app (pending config fix)
 ├── xvg-cli/           # CLI tools and utilities
 ├── xvg-ffi/           # C FFI interface
@@ -86,14 +86,14 @@ Option 1: PowerShell Script (Recommended)
 
 Option 2: Manual Setup
 ```bash
-cd "xvg editor"
+cd xvg-editor
 node pkg/server.js
 # Open http://localhost:8000 in browser
 ```
 
 Option 3: Python HTTP Server
 ```bash
-cd "xvg editor"
+cd xvg-editor
 python -m http.server 8000
 # Open http://localhost:8000 in browser
 ```

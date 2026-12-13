@@ -49,8 +49,7 @@ export class PanTool {
     const deltaX = screenPoint.x - this.lastPanPoint.x;
     const deltaY = screenPoint.y - this.lastPanPoint.y;
     
-    const currentZoom = this.core.state.appState.canvasTransform.zoom || 1;
-    const dynamicSensitivity = this.baseSensitivity / currentZoom;
+    const dynamicSensitivity = this.baseSensitivity;
     
     this.core.state.appState.canvasTransform.pan_x += deltaX * dynamicSensitivity;
     this.core.state.appState.canvasTransform.pan_y += deltaY * dynamicSensitivity;
@@ -66,6 +65,24 @@ export class PanTool {
     this.isPanning = false;
     this.lastPanPoint = null;
     this.panStartTransform = null;
+  }
+
+  endPan() {
+    this.finishPan();
+  }
+
+  zoomAtPoint(screenPoint, direction = 1) {
+    if (!this.core || !screenPoint) return;
+    const transform = this.core.state.appState.canvasTransform;
+    const oldZoom = transform.zoom || 1;
+    const newZoom = Math.max(0.1, Math.min(10, oldZoom * (direction > 0 ? 1.1 : 1 / 1.1)));
+    const worldX = (screenPoint.x - transform.pan_x) / oldZoom;
+    const worldY = (screenPoint.y - transform.pan_y) / oldZoom;
+
+    transform.zoom = newZoom;
+    transform.pan_x = screenPoint.x - worldX * newZoom;
+    transform.pan_y = screenPoint.y - worldY * newZoom;
+    this.core.renderCanvas();
   }
 }
 
@@ -99,6 +116,7 @@ export class SelectionTool {
     this.isPanning = false;
     this.lastPanPoint = null;
     this.panStartTransform = null;
+    this.lastScreenPoint = null;
     
     // Visual properties
     this.selectionColor = '#0066ff';
@@ -126,6 +144,15 @@ export class SelectionTool {
     this.isPanning = false;
     this.lastPanPoint = null;
     this.panStartTransform = null;
+    this.lastScreenPoint = null;
+  }
+
+  reset() {
+    this.initialize();
+  }
+
+  get selectionStartPoint() {
+    return this.boxSelectionStart || this.dragStartPoint || this.resizeStartPoint;
   }
   
   // ============================================================================
@@ -165,6 +192,13 @@ export class SelectionTool {
       y: worldY * transform.zoom + transform.pan_y
     };
   }
+
+  normalizeScreenPoint(pointOrX, screenY) {
+    if (pointOrX && typeof pointOrX === 'object') {
+      return { x: Number(pointOrX.x) || 0, y: Number(pointOrX.y) || 0 };
+    }
+    return { x: Number(pointOrX) || 0, y: Number(screenY) || 0 };
+  }
   
   /**
    * Calculate dynamic handle size based on zoom level
@@ -196,8 +230,15 @@ export class SelectionTool {
   // SELECTION LOGIC
   // ============================================================================
   
-  startSelection(screenPoint, isRightClick = false) {
+  startSelection(screenPointOrX, screenYOrRightClick = false, maybeIsRightClick = false) {
     if (!this.core) return;
+
+    const hasPointObject = screenPointOrX && typeof screenPointOrX === 'object';
+    const screenPoint = hasPointObject
+      ? this.normalizeScreenPoint(screenPointOrX)
+      : this.normalizeScreenPoint(screenPointOrX, screenYOrRightClick);
+    const isRightClick = hasPointObject ? screenYOrRightClick === true : maybeIsRightClick;
+    this.lastScreenPoint = screenPoint;
     
     if (isRightClick) {
       this.startPan(screenPoint);
@@ -245,7 +286,9 @@ export class SelectionTool {
     this.boxSelectionEnd = worldPoint;
   }
   
-  updateSelection(screenPoint) {
+  updateSelection(screenPoint, screenY) {
+    screenPoint = this.normalizeScreenPoint(screenPoint, screenY);
+    this.lastScreenPoint = screenPoint;
     if (this.isPanning) {
       this.updatePan(screenPoint);
       return;
@@ -283,9 +326,11 @@ export class SelectionTool {
   }
   
   finishSelection(screenPoint) {
+    screenPoint = screenPoint ? this.normalizeScreenPoint(screenPoint) : this.lastScreenPoint;
+    if (screenPoint) this.lastScreenPoint = screenPoint;
     if (this.isPanning) {
       this.finishPan();
-      return;
+      return this.core.state.appState.selectedPaths;
     }
     
     if (this.isResizing) {
@@ -295,7 +340,7 @@ export class SelectionTool {
       this.resizeStartBounds = null;
       this.initialPaths = null;
       this.core.renderCanvas();
-      return;
+      return this.core.state.appState.selectedPaths;
     }
     
     if (this.isDragging) {
@@ -304,10 +349,10 @@ export class SelectionTool {
       this.initialSelectionPos = null;
       this.hasStartedDrag = false;
       this.core.renderCanvas();
-      return;
+      return this.core.state.appState.selectedPaths;
     }
-    
-    if (this.isBoxSelecting) {
+
+    if (this.isBoxSelecting && screenPoint) {
       const worldPoint = this.screenToWorld(screenPoint.x, screenPoint.y);
       const dx = worldPoint.x - this.boxSelectionStart.x;
       const dy = worldPoint.y - this.boxSelectionStart.y;
@@ -340,6 +385,37 @@ export class SelectionTool {
       this.clearSelectionBox();
       this.core.renderCanvas();
     }
+    return [...(this.core.state.appState.selectedPaths || [])];
+  }
+
+  startBoxSelection(pointOrX, screenY) {
+    if (!this.core) return;
+    const screenPoint = this.normalizeScreenPoint(pointOrX, screenY);
+    const worldPoint = this.screenToWorld(screenPoint.x, screenPoint.y);
+    this.lastScreenPoint = screenPoint;
+    this.isBoxSelecting = true;
+    this.boxSelectionStart = worldPoint;
+    this.boxSelectionEnd = worldPoint;
+  }
+
+  updateBoxSelection(pointOrX, screenY) {
+    this.updateSelection(pointOrX, screenY);
+  }
+
+  endSelection() {
+    this.finishSelection(this.lastScreenPoint);
+    return [...(this.core?.state?.appState?.selectedPaths || [])];
+  }
+
+  finishBoxSelection() {
+    return this.endSelection();
+  }
+
+  endBoxSelection() {
+    this.isBoxSelecting = false;
+    this.boxSelectionStart = null;
+    this.boxSelectionEnd = null;
+    this.clearSelectionBox();
   }
   
   // ============================================================================
@@ -690,15 +766,36 @@ export class SelectionTool {
   // ============================================================================
   
   drawSelectionBox() {
-    // This will be called by the overlay rendering system
-    // Implementation depends on how the overlay canvas is set up
+    // The core redraws after pointer updates; render() paints the active box.
   }
   
   clearSelectionBox() {
-    // This will be called by the overlay rendering system
+    this.isBoxSelecting = false;
+    this.boxSelectionStart = null;
+    this.boxSelectionEnd = null;
+  }
+
+  render(ctx) {
+    if (!ctx || !this.isBoxSelecting || !this.boxSelectionStart || !this.boxSelectionEnd) return;
+    const start = this.worldToScreen(this.boxSelectionStart.x, this.boxSelectionStart.y);
+    const end = this.worldToScreen(this.boxSelectionEnd.x, this.boxSelectionEnd.y);
+    const x = Math.min(start.x, end.x);
+    const y = Math.min(start.y, end.y);
+    const width = Math.abs(end.x - start.x);
+    const height = Math.abs(end.y - start.y);
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 102, 255, 0.12)';
+    ctx.strokeStyle = this.selectionColor;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 3]);
+    ctx.fillRect(x, y, width, height);
+    ctx.strokeRect(x, y, width, height);
+    ctx.restore();
   }
   
-  drawResizeHandles(ctx, bounds) {
+  drawResizeHandles(ctx, pathsOrBounds, boundsArgument) {
+    const bounds = boundsArgument || pathsOrBounds;
     if (!bounds) return;
     
     const handleSize = this.calculateDynamicHandleSize(this.core.state.appState.canvasTransform.zoom);
@@ -736,7 +833,8 @@ export function initializeTools(coreInstance) {
   coreInstance.state.tools.selection = new SelectionTool(coreInstance);
   coreInstance.state.tools.image = new ImageTool(coreInstance);
   
-  notify('info', 'Tools restored and initialized with complete functionality including image support.');
+  notify('info', 'Base canvas tools initialized.');
+  return coreInstance.state.tools;
 }
 
 // ============================================================================

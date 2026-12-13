@@ -396,6 +396,7 @@ function __xvg_loadImage(url, onload, onerror){
     line3DDepth: 0.0,
     grid: {
       visible: true,
+      mode: 'static',
       size: 20,
       color: 'rgba(0,0,0,0.3)',
       snapToGrid: false,
@@ -652,17 +653,20 @@ function __xvg_loadImage(url, onload, onerror){
       const screenRight = globalCanvas.width;
       const screenBottom = globalCanvas.height;
       
-      // Keep grid spacing consistent in screen coordinates
-      const screenSpacing = spacing;
+      // Static mode stays fixed to the viewport; canvas mode follows the world transform.
+      const followsCanvas = g.mode === 'canvas';
+      const screenSpacing = spacing * (followsCanvas ? zoom : 1);
+      const offsetX = followsCanvas ? ((panX % screenSpacing) + screenSpacing) % screenSpacing : 0;
+      const offsetY = followsCanvas ? ((panY % screenSpacing) + screenSpacing) % screenSpacing : 0;
       
       // Extend bounds to ensure grid covers entire canvas
       const padding = Math.max(globalCanvas.width, globalCanvas.height);
       
       // Calculate grid start/end in screen coordinates with padding
-      const startX = Math.floor((screenLeft - padding) / screenSpacing) * screenSpacing;
-      const endX = Math.ceil((screenRight + padding) / screenSpacing) * screenSpacing;
-      const startY = Math.floor((screenTop - padding) / screenSpacing) * screenSpacing;
-      const endY = Math.ceil((screenBottom + padding) / screenSpacing) * screenSpacing;
+      const startX = Math.floor((screenLeft - padding - offsetX) / screenSpacing) * screenSpacing + offsetX;
+      const endX = Math.ceil((screenRight + padding - offsetX) / screenSpacing) * screenSpacing + offsetX;
+      const startY = Math.floor((screenTop - padding - offsetY) / screenSpacing) * screenSpacing + offsetY;
+      const endY = Math.ceil((screenBottom + padding - offsetY) / screenSpacing) * screenSpacing + offsetY;
 
       // Save current context state
       globalCtx.save();
@@ -675,7 +679,7 @@ function __xvg_loadImage(url, onload, onerror){
         let verticalLines = 0;
         for (let x = startX; x <= endX; x += screenSpacing) {
           try {
-            const major = Math.round(x / spacing) % 5 === 0;
+            const major = Math.round((x - offsetX) / screenSpacing) % 5 === 0;
             globalCtx.strokeStyle = major ? g.majorLineColor : g.minorLineColor;
             globalCtx.lineWidth = major ? g.majorLineWidth : g.minorLineWidth;
             
@@ -695,7 +699,7 @@ function __xvg_loadImage(url, onload, onerror){
         let horizontalLines = 0;
         for (let y = startY; y <= endY; y += screenSpacing) {
           try {
-            const major = Math.round(y / spacing) % 5 === 0;
+            const major = Math.round((y - offsetY) / screenSpacing) % 5 === 0;
             globalCtx.strokeStyle = major ? g.majorLineColor : g.minorLineColor;
             globalCtx.lineWidth = major ? g.majorLineWidth : g.minorLineWidth;
             
@@ -1284,12 +1288,8 @@ function __xvg_loadImage(url, onload, onerror){
             if (bounds) {
               // Draw handles with proper coordinate transformation
               globalCtx.save();
-              
-              // Use the canvas transform for proper coordinate handling
-              const t = appState.canvasTransform;
-              
-              // Draw handles using the existing transform system
-              window.XVGSelectionTool.drawResizeHandles(globalCtx, selectedPaths, bounds, null, null, t);
+              globalCtx.setTransform(1, 0, 0, 1, 0, 0);
+              window.XVGSelectionTool.drawResizeHandles(globalCtx, bounds);
               
               globalCtx.restore();
             }
@@ -2814,9 +2814,16 @@ function __xvg_loadImage(url, onload, onerror){
   /* =============================
    * Events (single set)
    * ============================= */
+  function getCanvasLocalPoint(event) {
+    const target = globalCanvas || canvas;
+    const rect = target ? target.getBoundingClientRect() : { left: 0, top: 0 };
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
   function handleMouseDown(event) {
     try {
       const pos = screenToCanvas(event.clientX, event.clientY);
+      const screenPoint = getCanvasLocalPoint(event);
       lastMousePos = pos;
       appState.isMouseDown = true;
       
@@ -2852,7 +2859,7 @@ function __xvg_loadImage(url, onload, onerror){
           try {
               if (window.XVGSelectionTool) {
               // Start the new unified selection system
-              window.XVGSelectionTool.startSelection(pos.x, pos.y);
+              window.XVGSelectionTool.startSelection(screenPoint);
               }
               renderCanvas();
           } catch (error) {
@@ -2872,7 +2879,7 @@ function __xvg_loadImage(url, onload, onerror){
           break; }
         case 'cut-box': {
           if (window.XVGSelectionTool) {
-            window.XVGSelectionTool.startBoxSelection(pos.x, pos.y);
+            window.XVGSelectionTool.startBoxSelection(screenPoint);
           appState.drawingType = 'cut-box';
             // Set up cut box state for proper grab behavior
             appState.cutBoxState = {
@@ -2928,6 +2935,7 @@ function __xvg_loadImage(url, onload, onerror){
 
   function handleMouseMove(event) {
     const pos = screenToCanvas(event.clientX, event.clientY);
+    const screenPoint = getCanvasLocalPoint(event);
     
     // Handle panning with PanTool (either grab tool or right-click with select tool)
     if (window.XVGPanTool && window.XVGPanTool.isPanning) {
@@ -2940,7 +2948,7 @@ function __xvg_loadImage(url, onload, onerror){
     
     if (window.XVGSelectionTool && window.XVGSelectionTool.isBoxSelecting) {
       // Update existing box selection
-      if (window.XVGSelectionTool) window.XVGSelectionTool.updateBoxSelection(pos.x, pos.y);
+      window.XVGSelectionTool.updateBoxSelection(screenPoint);
       
       // Update cut box state if active
       if (appState.cutBoxState && appState.cutBoxState.isActive) {
@@ -2961,24 +2969,12 @@ function __xvg_loadImage(url, onload, onerror){
       renderCanvas();
     } else if (window.XVGSelectionTool && window.XVGSelectionTool.selectionStartPoint && appState.currentTool === 'select') {
       // Update selection (handles both single click and box selection logic)
-      window.XVGSelectionTool.updateSelection(pos.x, pos.y);
+      window.XVGSelectionTool.updateSelection(screenPoint);
       renderCanvas();
     } else if (appState.resizing && window.XVGSelectionTool) {
       if (appState.initialResizeState) {
-        // Get a fresh deep copy of the initial paths for this resize step
-        const pathsToResize = JSON.parse(JSON.stringify(appState.initialResizeState.paths));
-
-        // Calculate the new bounds and update the paths in pathsToResize
-        window.XVGSelectionTool.handleResize(pos, appState.resizeHandle, appState.initialResizeState.bounds, pathsToResize);
-
-        // Update the actual paths in appState for live preview
-        appState.selectedPaths.forEach((pathIndex, i) => {
-          // Ensure the path exists before trying to update it
-          if (appState.paths[pathIndex] && pathsToResize[i]) {
-            appState.paths[pathIndex].points = pathsToResize[i].points;
-          }
-        });
-
+        // handleResize uses the saved originals to update canonical path.data directly.
+        window.XVGSelectionTool.handleResize(pos, appState.resizeHandle, appState.initialResizeState.bounds, appState.initialResizeState.paths);
         renderCanvas();
       }
     } else if (appState.currentTool === 'move-cut-pieces' && appState.isDraggingCutPieces) {
@@ -2994,7 +2990,7 @@ function __xvg_loadImage(url, onload, onerror){
     lastMousePos = pos;
   }
 
-  function handleMouseUp() {
+  function handleMouseUp(event) {
     appState.isMouseDown = false;
     
     // Cleanly end resize without calling undefined utilities
@@ -3015,10 +3011,11 @@ function __xvg_loadImage(url, onload, onerror){
     if (window.XVGSelectionTool && appState.currentTool === 'select') {
       // End selection (handles both single click and box selection)
       if (window.XVGSelectionTool.selectionStartPoint) {
-        const selectedIndices = window.XVGSelectionTool.endSelection(appState.paths);
+        const selectedIndices = window.XVGSelectionTool.finishSelection(
+          event ? getCanvasLocalPoint(event) : undefined
+        ) || appState.selectedPaths;
         
         // Update appState with the selection results
-        appState.selectedPaths = selectedIndices;
         appState.selectedPaths = selectedIndices;
         
         // Show notification about selection
