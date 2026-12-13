@@ -529,6 +529,8 @@ export class SelectionTool {
     
     for (let i = paths.length - 1; i >= 0; i--) {
       const path = paths[i];
+      const layer = this.core.state.appState.layers?.[path.layerIndex || 0];
+      if (path.locked || layer?.locked) continue;
       if (this.isPointInPath({ x: worldX, y: worldY }, path, tolerance)) {
         return i;
       }
@@ -587,6 +589,8 @@ export class SelectionTool {
     
     for (let i = 0; i < s.appState.paths.length; i++) {
       const path = s.appState.paths[i];
+      const layer = s.appState.layers?.[path.layerIndex || 0];
+      if (path.locked || layer?.locked) continue;
       const bounds = this.calculateBounds([path]);
       
       if (bounds && this.boundsIntersect(bounds, { minX, minY, maxX, maxY })) {

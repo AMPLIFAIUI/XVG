@@ -374,6 +374,7 @@ function __xvg_loadImage(url, onload, onerror){
       matrix: [1, 0, 0, 1, 0, 0]
     },
     paths: [], // Initialize with empty paths array - no default line
+    images: [],
     selectedPaths: [],
     // selection / resize
     isBoxSelecting: false,
@@ -1161,6 +1162,28 @@ function __xvg_loadImage(url, onload, onerror){
         });
       }
 
+      // ImageTool keeps imported assets in appState.images. Render them in the
+      // same world transform as paths and keep their separate selection indices.
+      if (Array.isArray(appState.images)) {
+        appState.images.forEach((image, imageIndex) => {
+          if (!image || image.visible === false) return;
+          const layer = appState.layers?.[image.layerIndex ?? image.layer ?? 0];
+          if (layer && !layer.visible) return;
+          if (!image.image && image.src) {
+            const img = new Image();
+            img.onload = () => renderCanvas();
+            img.src = image.src;
+            image.image = img;
+          }
+          if (image.image) {
+            const x = Number(image.x) || 0, y = Number(image.y) || 0;
+            const width = Number(image.width) || image.image.width || 0;
+            const height = Number(image.height) || image.image.height || 0;
+            drawPath({ ...image, type: 'image', data: [x, y, width, height], image: image.image }, appState.selectedImages?.includes(imageIndex));
+          }
+        });
+      }
+
       try {
         drawCurrentPath();
       } catch (error) {
@@ -1250,20 +1273,15 @@ function __xvg_loadImage(url, onload, onerror){
         console.error('Error rendering cut pieces:', error);
       }
 
-      // Draw resize handles for selected paths
+      // Draw resize handles for selected paths and standalone images
       try {
-        if (appState.selectedPaths.length > 0 && window.XVGSelectionTool) {
-          const selectedPaths = appState.selectedPaths.map(index => appState.paths[index]).filter(Boolean);
-          if (selectedPaths.length > 0) {
-            const bounds = window.XVGSelectionTool.calculateBounds(selectedPaths);
-            if (bounds) {
-              // Draw handles with proper coordinate transformation
-              globalCtx.save();
-              globalCtx.setTransform(1, 0, 0, 1, 0, 0);
-              window.XVGSelectionTool.drawResizeHandles(globalCtx, bounds);
-              
-              globalCtx.restore();
-            }
+        if ((appState.selectedPaths.length > 0 || appState.selectedImages?.length > 0) && window.XVGSelectionTool) {
+          const bounds = window.XVGSelectionTool.calculateCombinedBounds();
+          if (bounds) {
+            globalCtx.save();
+            globalCtx.setTransform(1, 0, 0, 1, 0, 0);
+            window.XVGSelectionTool.drawResizeHandles(globalCtx, bounds);
+            globalCtx.restore();
           }
         }
       } catch (error) {
@@ -1352,7 +1370,10 @@ function __xvg_loadImage(url, onload, onerror){
   function pushUndo(snapshotLabel) {
     const snap = {
       paths: JSON.parse(JSON.stringify(appState.paths)),
-      selectedPaths: [...appState.selectedPaths],
+      images: JSON.parse(JSON.stringify((appState.images || []).map(image => ({ ...image, image: undefined })))),
+      layers: JSON.parse(JSON.stringify(appState.layers || [])),
+      selectedPaths: [...(appState.selectedPaths || [])],
+      selectedImages: [...(appState.selectedImages || [])],
       canvasTransform: { ...appState.canvasTransform },
       ts: Date.now(),
       label: snapshotLabel || 'edit'
@@ -1389,7 +1410,10 @@ function __xvg_loadImage(url, onload, onerror){
     // Store current state for redo
     const currentState = {
         paths: JSON.parse(JSON.stringify(appState.paths)),
-        selectedPaths: [...appState.selectedPaths],
+        images: JSON.parse(JSON.stringify((appState.images || []).map(image => ({ ...image, image: undefined })))),
+        layers: JSON.parse(JSON.stringify(appState.layers || [])),
+        selectedPaths: [...(appState.selectedPaths || [])],
+        selectedImages: [...(appState.selectedImages || [])],
         canvasTransform: { ...appState.canvasTransform },
         ts: Date.now(),
         label: 'redo'
@@ -1398,9 +1422,13 @@ function __xvg_loadImage(url, onload, onerror){
     
         // Restore previous state
     const prev = appState.undoStack.pop();
-      appState.paths = prev.paths;
-    appState.selectedPaths = prev.selectedPaths || [];
-      appState.canvasTransform = prev.canvasTransform;
+      appState.paths = prev.paths || [];
+      appState.images = prev.images || [];
+      appState.layers = prev.layers || appState.layers;
+      appState.selectedPaths = prev.selectedPaths || [];
+      appState.selectedImages = prev.selectedImages || [];
+      appState.canvasTransform = prev.canvasTransform || appState.canvasTransform;
+      updateLayerPathIndices();
     
     appState.isModified = true;
     updateCanvasTransformLabel();
@@ -1435,7 +1463,10 @@ function __xvg_loadImage(url, onload, onerror){
     // Store current state for undo
     const currentState = {
         paths: JSON.parse(JSON.stringify(appState.paths)),
-        selectedPaths: [...appState.selectedPaths],
+        images: JSON.parse(JSON.stringify((appState.images || []).map(image => ({ ...image, image: undefined })))),
+        layers: JSON.parse(JSON.stringify(appState.layers || [])),
+        selectedPaths: [...(appState.selectedPaths || [])],
+        selectedImages: [...(appState.selectedImages || [])],
         canvasTransform: { ...appState.canvasTransform },
         ts: Date.now(),
         label: 'undo'
@@ -1444,9 +1475,13 @@ function __xvg_loadImage(url, onload, onerror){
     
     // Restore next state
     const next = appState.redoStack.pop();
-      appState.paths = next.paths;
+      appState.paths = next.paths || [];
+      appState.images = next.images || [];
+      appState.layers = next.layers || appState.layers;
       appState.selectedPaths = next.selectedPaths || [];
-      appState.canvasTransform = next.canvasTransform;
+      appState.selectedImages = next.selectedImages || [];
+      appState.canvasTransform = next.canvasTransform || appState.canvasTransform;
+      updateLayerPathIndices();
     
     appState.isModified = true;
     updateCanvasTransformLabel();
@@ -1456,182 +1491,68 @@ function __xvg_loadImage(url, onload, onerror){
   }
 
   function copy() {
-      if (!appState.selectedPaths.length) return showNotification('Nothing selected to copy', 'warning');
-  appState.clipboard = appState.selectedPaths.map(i => appState.paths[i]).map(p => JSON.parse(JSON.stringify(p)));
-    showNotification(`Copied ${appState.clipboard.length} item(s)`, 'success');
+    const paths = (appState.selectedPaths || []).map(i => appState.paths[i]).filter(Boolean).map(p => JSON.parse(JSON.stringify(p)));
+    const images = (appState.selectedImages || []).map(i => appState.images?.[i]).filter(Boolean).map(image => ({ ...JSON.parse(JSON.stringify(image)), image: undefined }));
+    if (!paths.length && !images.length) return showNotification('Nothing selected to copy', 'warning');
+    appState.clipboard = { paths, images };
+    showNotification(`Copied ${paths.length + images.length} item(s)`, 'success');
   }
-  async function cut() { 
-    if (!appState.selectedPaths.length) return showNotification('Nothing selected to cut', 'warning'); 
-    
-    // Store cut data in clipboard BEFORE any deletion
-    const cutData = appState.selectedPaths.map(index => appState.paths[index]).filter(Boolean);
-    appState.clipboard = JSON.parse(JSON.stringify(cutData));
-    
-    // Create undo snapshot BEFORE deletion
+  async function cut() {
+    if (!(appState.selectedPaths?.length || appState.selectedImages?.length)) return showNotification('Nothing selected to cut', 'warning');
+    copy();
     pushUndo('cut');
-    
-    if (!window.xvgEngines || !window.xvgEngines.crdt) {
-      console.warn('CRDT engine not available, falling back to local cut');
-      // Use local deletion that preserves undo
-      await deleteSelectedLocal();
-      showNotification(`Cut ${cutData.length} item(s)`, 'success');
-      return;
-    }
-    
-    try {
-      const pathIds = appState.selectedPaths.map(index => appState.paths[index]?.id).filter(id => id);
-      if (pathIds.length === 0) return;
-      
-      // Delete via CRDT
-      const result = await window.xvgEngines.crdt.deletePaths(pathIds);
-      if (result.success) {
-        await syncStateFromCRDT();
-        appState.selectedPaths = [];
-        showNotification(`Cut ${pathIds.length} item(s)`, 'success');
-      }
-    } catch (error) {
-      console.error('CRDT cut failed:', error);
-      // Fallback to local deletion that preserves undo
-      await deleteSelectedLocal();
-    }
+    await deleteSelectedLocal();
+    showNotification('Cut selected item(s)', 'success');
   }
   function paste() {
-    if (!appState.clipboard || !appState.clipboard.length) return showNotification('Nothing in clipboard to paste', 'warning');
+    const clipboard = appState.clipboard;
+    const paths = Array.isArray(clipboard) ? clipboard : (clipboard?.paths || []);
+    const images = Array.isArray(clipboard) ? [] : (clipboard?.images || []);
+    if (!paths.length && !images.length) return showNotification('Nothing in clipboard to paste', 'warning');
     pushUndo('paste');
-    const offset = 20;
-    const pasted = [];
-    
-    appState.clipboard.forEach(p => {
-      const n = JSON.parse(JSON.stringify(p));
-      
-      // Handle different data structures
-      if (n.data && Array.isArray(n.data)) {
-        if (n.type === 'image') {
-          // For images, offset the position data [x, y, width, height]
-          if (n.data.length >= 4) {
-            n.data[0] += offset; // x
-            n.data[1] += offset; // y
-          }
-        } else if (n.type === 'path' || n.type === 'line' || n.type === 'rectangle' || n.type === 'circle') {
-          // For vector paths, offset coordinate pairs
-          for (let i = 0; i < n.data.length; i += 2) {
-            if (i + 1 < n.data.length) {
-              n.data[i] += offset;     // x coordinate
-              n.data[i + 1] += offset; // y coordinate
-            }
-          }
-        } else {
-          // For other types, try to offset all coordinates
-          for (let i = 0; i < n.data.length; i += 2) {
-            if (i + 1 < n.data.length) {
-              n.data[i] += offset;     // x coordinate
-              n.data[i + 1] += offset; // y coordinate
-            }
-          }
-        }
+    const offset = 20, pasted = [];
+    paths.forEach(source => {
+      const n = JSON.parse(JSON.stringify(source));
+      if (Array.isArray(n.data)) {
+        if (n.type === 'circle' && n.data.length >= 3) { n.data[0] += offset; n.data[1] += offset; }
+        else for (let i = 0; i + 1 < n.data.length; i += 2) { n.data[i] += offset; n.data[i + 1] += offset; }
       }
-      
-      // Update bounds if they exist
-      if (n.bounds) {
-        n.bounds.minX += offset;
-        n.bounds.minY += offset;
-        n.bounds.maxX += offset;
-        n.bounds.maxY += offset;
-      }
-      
-      // Assign to current layer
       n.layerIndex = appState.currentLayerIndex || 0;
-      
-      // Generate new unique ID
-      n.id = n.id ? n.id + '_copy_' + Date.now() : 'pasted_' + Date.now();
-      
-      appState.paths.push(n);
-      pasted.push(appState.paths.length - 1);
+      n.id = `${n.id || 'pasted'}_copy_${Date.now()}`;
+      appState.paths.push(n); pasted.push(appState.paths.length - 1);
     });
-    
-    appState.selectedPaths = pasted;
-    
-    // Update layer path indices
-    if (appState.layers && appState.layers[appState.currentLayerIndex]) {
-      if (!appState.layers[appState.currentLayerIndex].pathIndices) {
-        appState.layers[appState.currentLayerIndex].pathIndices = [];
-      }
-      pasted.forEach(index => {
-        appState.layers[appState.currentLayerIndex].pathIndices.push(index);
-      });
-    }
-    
-    renderCanvas();
-    showNotification(`Pasted ${pasted.length} item(s)`, 'success');
+    const pastedImages = [];
+    images.forEach(source => {
+      const image = { ...JSON.parse(JSON.stringify(source)), image: undefined, x: (source.x || 0) + offset, y: (source.y || 0) + offset, layerIndex: appState.currentLayerIndex || 0, id: `${source.id || 'image'}_copy_${Date.now()}` };
+      appState.images = appState.images || []; appState.images.push(image); pastedImages.push(appState.images.length - 1);
+    });
+    appState.selectedPaths = pasted; appState.selectedImages = pastedImages;
+    updateLayerPathIndices(); renderCanvas();
+    showNotification(`Pasted ${pasted.length + pastedImages.length} item(s)`, 'success');
   }
   async function deleteSelected() {
-    if (!appState.selectedPaths.length) return showNotification('Nothing selected to delete', 'warning');
-    
-    if (!window.xvgEngines || !window.xvgEngines.crdt) {
-      console.warn('CRDT engine not available, falling back to local delete');
-      return deleteSelectedLocal();
-    }
-    
-    try {
-      const pathIds = appState.selectedPaths.map(index => appState.paths[index]?.id).filter(id => id);
-      if (pathIds.length === 0) return;
-      
-      const result = await window.xvgEngines.crdt.deletePaths(pathIds);
-      if (result.success) {
-        await syncStateFromCRDT();
-        appState.selectedPaths = [];
-        showNotification(`Deleted ${pathIds.length} item(s)`, 'success');
-      }
-    } catch (error) {
-      console.error('CRDT delete failed:', error);
-      deleteSelectedLocal();
-    }
+    if (!(appState.selectedPaths?.length || appState.selectedImages?.length)) return showNotification('Nothing selected to delete', 'warning');
+    return deleteSelectedLocal();
   }
-
   function deleteSelectedLocal() {
-    if (!appState.selectedPaths.length) return showNotification('Nothing selected to delete', 'warning');
-    
-    // Create individual undo snapshots for each deleted item
-    const toDelete = [...appState.selectedPaths].sort((a, b) => b - a);
-    toDelete.forEach(i => {
-      const deletedItem = appState.paths[i];
-      const undoSnapshot = {
-        type: 'delete_item',
-        itemIndex: i,
-        itemData: deletedItem,
-        timestamp: Date.now(),
-        label: `delete ${deletedItem.type || 'item'}`
-      };
-      appState.undoStack.push(undoSnapshot);
-    });
-    
-    // Delete the items
-    toDelete.forEach(i => appState.paths.splice(i, 1));
-    appState.selectedPaths = [];
-    renderCanvas();
-    showNotification(`Deleted ${toDelete.length} item(s)`, 'success');
+    const pathIndices = [...(appState.selectedPaths || [])].sort((a, b) => b - a);
+    const imageIndices = [...(appState.selectedImages || [])].sort((a, b) => b - a);
+    if (!pathIndices.length && !imageIndices.length) return showNotification('Nothing selected to delete', 'warning');
+    pushUndo('delete selected');
+    pathIndices.forEach(index => { if (appState.paths[index]) appState.paths.splice(index, 1); });
+    imageIndices.forEach(index => { if (appState.images?.[index]) appState.images.splice(index, 1); });
+    appState.selectedPaths = []; appState.selectedImages = [];
+    updateLayerPathIndices(); renderCanvas();
+    showNotification(`Deleted ${pathIndices.length + imageIndices.length} item(s)`, 'success');
   }
-  function selectAll() { 
+  function selectAll() {
     appState.selectedPaths = appState.paths.map((path, i) => {
-      // Skip paths in locked layers
-      const layerIndex = path.layerIndex || 0;
-      if (layerIndex >= 0 && 
-          layerIndex < appState.layers.length && 
-          appState.layers[layerIndex].locked) {
-        return -1;
-      }
-      return i;
+      const layer = appState.layers?.[path.layerIndex || 0]; return path.locked || layer?.locked ? -1 : i;
     }).filter(i => i >= 0);
-    
-    updateMoveToLayerButtonState();
-    renderCanvas();
+    appState.selectedImages = (appState.images || []).map((image, i) => image.locked || appState.layers?.[image.layerIndex || image.layer || 0]?.locked ? -1 : i).filter(i => i >= 0);
+    updateMoveToLayerButtonState(); renderCanvas();
   }
-  
-  function deselectAll() { 
-    appState.selectedPaths = []; 
-    updateMoveToLayerButtonState();
-    renderCanvas();
-  }
+  function deselectAll() { appState.selectedPaths = []; appState.selectedImages = []; updateMoveToLayerButtonState(); renderCanvas(); }
 
   async function syncStateFromCRDT() {
     if (!window.xvgEngines || !window.xvgEngines.crdt) {
@@ -2662,8 +2583,8 @@ function __xvg_loadImage(url, onload, onerror){
       style: JSON.parse(JSON.stringify(appState.currentStyle))
     };
     
-    appState.paths.push(textPath);
     pushUndo('text creation');
+    appState.paths.push(textPath);
     
     // Clean up
     container.remove();
@@ -2768,10 +2689,10 @@ function __xvg_loadImage(url, onload, onerror){
       case 'polygon': path = { type: 'polygon', data: pts.flatMap(p => [p.x, p.y]) }; break;
     }
     if (path) { 
-      path.style = JSON.parse(JSON.stringify(appState.currentStyle)); 
-      path.layerIndex = appState.currentLayerIndex || 0; // Assign to current layer
+      pushUndo('draw');
+      path.style = JSON.parse(JSON.stringify(appState.currentStyle));
+      path.layerIndex = appState.currentLayerIndex || 0;
       appState.paths.push(path); 
-      pushUndo('draw'); 
       
       // Update layer path indices immediately
       updateLayerPathIndices();
@@ -3163,7 +3084,7 @@ function __xvg_loadImage(url, onload, onerror){
 
   function handleKeyDown(e) {
     switch (e.key) {
-      case 'Delete': case 'Backspace': if (appState.selectedPaths.length > 0) { e.preventDefault(); deleteSelected(); } break;
+      case 'Delete': case 'Backspace': if (appState.selectedPaths.length > 0 || appState.selectedImages?.length > 0) { e.preventDefault(); deleteSelected(); } break;
       case 'Escape': e.preventDefault(); if (appState.isDrawing) { appState.isDrawing = false; appState.currentPath = []; appState.drawingType = null; renderCanvas(); } else if (appState.selectedPaths.length > 0) { deselectAll(); } break;
       case 'a': if (e.ctrlKey || e.metaKey) { e.preventDefault(); selectAll(); } break;
       case 'z': if (e.ctrlKey || e.metaKey) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } break;
@@ -5558,14 +5479,14 @@ fn main() -> @location(0) vec4<f32> {
 
   // Export all functions to window
   Object.assign(window, {
-    newFile, openFile, saveFile, saveFileAs, exportXVG, exportXVGAsJSON,
+    newFile, openFile, saveFile, saveFileAs, importFile: processSVGFile, processImageFile, processSVGFile, processXVGFile, exportXVG, exportXVGAsJSON,
     showGrid, showRulers, showGuides, help, testXVGWasm, debugEngineStatus, testEngineConnections,
     // Core functions
     setTool, startDrawing, startLine, startRectangle, startCircle, startTextCreation, startErasing,
     // Path operations
     simplifySelectedPaths,
     // Layer operations
-    addLayer, deleteLayer, selectLayer, renameLayer, showMoveToLayerDialog,
+    addLayer, deleteLayer, deleteSelectedLayer, duplicateLayer, mergeLayers, flattenLayers, selectLayer, renameLayer, showMoveToLayerDialog,
     // UI functions
     toggleLeftSidebar, toggleRightSidebar, toggleSection, showTab,
     // Text functions
@@ -6937,6 +6858,7 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
   }
 
   function addLayer() {
+    pushUndo('add layer');
     const layerId = `layer_${appState.layers.length + 1}`;
     const newLayer = {
       id: layerId,
@@ -7363,56 +7285,59 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
 
   
   function deleteLayer(layerId) {
-    // Don't delete if it's the only layer
-    if (appState.layers.length <= 1) {
-      showNotification('Cannot delete the only layer', 'warning');
-      return;
-    }
-    
+    if (appState.layers.length <= 1) return showNotification('Cannot delete the only layer', 'warning');
+    const layerIndex = appState.layers.findIndex(layer => layer.id === layerId);
+    if (layerIndex < 0) return;
     pushUndo('delete layer');
-    
-    const layerIndex = appState.layers.findIndex(l => l.id === layerId);
-    if (layerIndex === -1) return;
-    
-    const layer = appState.layers[layerIndex];
-    
-    // Get paths in this layer
-    const pathsToRemove = [];
-    appState.paths.forEach((path, pathIndex) => {
-      if (layer.pathIndices.includes(pathIndex)) {
-        pathsToRemove.push(pathIndex);
-      }
-    });
-    
-    // Remove paths from highest index to lowest to maintain correct indices
-    if (pathsToRemove.length > 0) {
-      pathsToRemove.sort((a, b) => b - a);
-      pathsToRemove.forEach(index => {
-        appState.paths.splice(index, 1);
-      });
-    }
-    
-    // Remove layer
+    appState.paths = appState.paths.filter(path => (path.layerIndex || 0) !== layerIndex);
+    appState.images = (appState.images || []).filter(image => (image.layerIndex ?? image.layer ?? 0) !== layerIndex);
     appState.layers.splice(layerIndex, 1);
-    
-    // Update current layer index
-    if (appState.currentLayerIndex >= appState.layers.length) {
-      appState.currentLayerIndex = appState.layers.length - 1;
-    }
-    
-    // Update UI
-    initializeLayers();
-    
-    // Update selected paths
-    appState.selectedPaths = [];
-    
-    // Update layer path indices
-    updateLayerPathIndices();
-    
-    renderCanvas();
-    showNotification(`Layer ${layer.name} deleted`, 'success');
+    appState.paths.forEach(path => { const index = path.layerIndex || 0; path.layerIndex = index > layerIndex ? index - 1 : index; });
+    appState.images.forEach(image => { const index = image.layerIndex ?? image.layer ?? 0; image.layerIndex = index > layerIndex ? index - 1 : index; image.layer = image.layerIndex; });
+    appState.currentLayerIndex = Math.max(0, Math.min(appState.currentLayerIndex, appState.layers.length - 1));
+    appState.selectedPaths = []; appState.selectedImages = [];
+    updateLayerPathIndices(); initializeLayers(); renderCanvas();
+    showNotification(`Layer deleted`, 'success');
   }
-  
+
+  function deleteSelectedLayer() { const layer = appState.layers[appState.currentLayerIndex]; if (layer) deleteLayer(layer.id); }
+  function duplicateLayer() {
+    const sourceIndex = appState.currentLayerIndex, source = appState.layers[sourceIndex];
+    if (!source) return;
+    pushUndo('duplicate layer');
+    const cloneLayer = { ...JSON.parse(JSON.stringify(source)), id: `layer_${Date.now()}`, name: `${source.name} copy`, pathIndices: [] };
+    appState.layers.splice(sourceIndex + 1, 0, cloneLayer);
+    appState.paths.forEach(path => { if ((path.layerIndex || 0) > sourceIndex) path.layerIndex += 1; });
+    appState.images.forEach(image => { const index = image.layerIndex ?? image.layer ?? 0; if (index > sourceIndex) image.layerIndex = index + 1; image.layer = image.layerIndex; });
+    const clonedPaths = appState.paths.filter(path => (path.layerIndex || 0) === sourceIndex).map(path => ({ ...JSON.parse(JSON.stringify(path)), id: `${path.id || 'path'}_copy_${Date.now()}`, layerIndex: sourceIndex + 1 }));
+    appState.paths.push(...clonedPaths);
+    const clonedImages = (appState.images || []).filter(image => (image.layerIndex ?? image.layer ?? 0) === sourceIndex).map(image => ({ ...JSON.parse(JSON.stringify(image)), image: undefined, id: `${image.id || 'image'}_copy_${Date.now()}`, layerIndex: sourceIndex + 1, layer: sourceIndex + 1 }));
+    appState.images.push(...clonedImages);
+    appState.currentLayerIndex = sourceIndex + 1; updateLayerPathIndices(); initializeLayers(); renderCanvas();
+  }
+  function mergeLayers() {
+    if (appState.layers.length < 2) return showNotification('At least two layers are required', 'warning');
+    const sourceIndex = appState.currentLayerIndex, targetIndex = sourceIndex > 0 ? sourceIndex - 1 : 1;
+    pushUndo('merge layers');
+    appState.paths.forEach(path => { if ((path.layerIndex || 0) === sourceIndex) path.layerIndex = targetIndex; });
+    appState.images.forEach(image => { if ((image.layerIndex ?? image.layer ?? 0) === sourceIndex) image.layerIndex = targetIndex; });
+    appState.layers.splice(sourceIndex, 1);
+    appState.paths.forEach(path => { const index = path.layerIndex || 0; path.layerIndex = index > sourceIndex ? index - 1 : index; });
+    appState.images.forEach(image => { const index = image.layerIndex ?? image.layer ?? 0; image.layerIndex = index > sourceIndex ? index - 1 : index; image.layer = image.layerIndex; });
+    appState.currentLayerIndex = Math.max(0, targetIndex > sourceIndex ? targetIndex - 1 : targetIndex);
+    updateLayerPathIndices(); initializeLayers(); renderCanvas();
+  }
+  function flattenLayers() {
+    if (appState.layers.length <= 1) return;
+    pushUndo('flatten layers');
+    const first = appState.layers[0];
+    appState.paths.forEach(path => { path.layerIndex = 0; });
+    appState.images.forEach(image => { image.layerIndex = 0; image.layer = 0; });
+    appState.layers = [{ ...first, visible: true, locked: false, opacity: 1, pathIndices: [] }];
+    appState.currentLayerIndex = 0; appState.selectedPaths = []; appState.selectedImages = [];
+    updateLayerPathIndices(); initializeLayers(); renderCanvas();
+  }
+
   function selectLayer(index) {
     if (index < 0 || index >= appState.layers.length) return;
     
@@ -8921,7 +8846,7 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
     // Path operations
     simplifySelectedPaths,
     // Layer operations
-    addLayer, deleteLayer, selectLayer, renameLayer, showMoveToLayerDialog,
+    addLayer, deleteLayer, deleteSelectedLayer, duplicateLayer, mergeLayers, flattenLayers, selectLayer, renameLayer, showMoveToLayerDialog,
     // UI functions
     toggleLeftSidebar, toggleRightSidebar, toggleSection, showTab,
     // Text functions
