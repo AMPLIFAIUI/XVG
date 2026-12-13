@@ -5496,7 +5496,7 @@ fn main() -> @location(0) vec4<f32> {
 
   // Export all functions to window
   Object.assign(window, {
-    newFile, openFile, saveFile, saveFileAs, importFile: processSVGFile, processImageFile, processSVGFile, processXVGFile, exportXVG, exportXVGAsJSON,
+    newFile, openFile, saveFile, saveFileAs, processImageFile, processSVGFile, processXVGFile, exportXVG, exportXVGAsJSON,
     showGrid, showRulers, showGuides, help, testXVGWasm, debugEngineStatus, testEngineConnections,
     // Core functions
     setTool, startDrawing, startLine, startRectangle, startCircle, startTextCreation, startErasing,

@@ -945,7 +945,7 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
 
                 const files = e.dataTransfer.files;
                 if (files.length > 0) {
-                    handleDroppedFiles(files);
+                    window.handleDroppedFiles?.(files);
                 }
             });
             
@@ -1001,7 +1001,7 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
 
             if (input.files && input.files.length > 0) {
                 console.log('[File Input] Processing files via handleDroppedFiles');
-                handleDroppedFiles(input.files);
+                window.handleDroppedFiles?.(input.files);
                 // Clear the input so the same file can be selected again
                 input.value = '';
             } else {
@@ -1009,35 +1009,7 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
             }
         }
         
-        function handleDroppedFiles(files) {
-            console.log('[File Drop] ===== FILES DROPPED =====');
-            console.log('[File Drop] Number of files:', files.length);
-            Array.from(files).forEach((file, index) => {
-                console.log(`[File Drop] File ${index + 1}:`, file.name, `(${file.size} bytes, ${file.type})`);
-            });
 
-            Array.from(files).forEach(file => {
-                const fileExtension = file.name.split('.').pop().toLowerCase();
-                console.log('[File Drop] Processing file:', file.name, 'extension:', fileExtension);
-
-                switch (fileExtension) {
-                    case 'xvg':
-                        importXVGFile(file);
-                        break;
-                    case 'svg':
-                        importSVGFile(file);
-                        break;
-                    case 'png':
-                    case 'jpg':
-                    case 'jpeg':
-                        importImageFile(file);
-                        break;
-                    default:
-                        console.warn('Unsupported file type:', fileExtension);
-                }
-            });
-        }
-        
         function importXVGFile(file) {
             console.log('Starting XVG file import for:', file.name);
             const reader = new FileReader();

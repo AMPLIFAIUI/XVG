@@ -338,8 +338,8 @@ export class CollaborationManager {
    */
   updateConnectionStatus(connected) {
     const statusEl = document.getElementById('collab-status');
-    const sessionIdEl = document.getElementById('collab-session-id');
-    const userCountEl = document.getElementById('collab-user-count');
+    const sessionIdEl = document.getElementById('session-id') || document.getElementById('collab-session-id');
+    const userCountEl = document.getElementById('collab-user-count') || document.getElementById('user-count');
     
     if (statusEl) {
       statusEl.textContent = connected ? 'Connected' : 'Disconnected';
@@ -365,13 +365,19 @@ export function initializeCollaboration() {
   
   // Expose functions globally for onclick handlers
   window.startCollaboration = () => {
-    const sessionId = document.getElementById('collab-session-input')?.value || null;
-    const username = document.getElementById('collab-username-input')?.value || null;
+    const sessionId = document.getElementById('session-id')?.value || document.getElementById('collab-session-input')?.value || null;
+    const username = document.getElementById('username')?.value || document.getElementById('collab-username-input')?.value || null;
     window.CollaborationManager.connect(sessionId, username);
   };
   
   window.stopCollaboration = () => {
     window.CollaborationManager.disconnect();
+  };
+
+  window.joinCollaboration = () => {
+    const sessionId = document.getElementById('session-id')?.value || document.getElementById('collab-session-input')?.value || null;
+    const username = document.getElementById('username')?.value || document.getElementById('collab-username-input')?.value || null;
+    return window.CollaborationManager.connect(sessionId, username);
   };
   
   window.copySessionId = () => {
