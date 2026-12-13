@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { readFile, writeFile } from '@tauri-apps/plugin-fs';
+import { decodeEditorState, encodeEditorState, hydrateEditorState } from '../pkg/xvg-file-operations.js';
 
 /**
  * Tauri Adapter
@@ -38,7 +39,10 @@ export class TauriXVGRuntime {
                 height: height,
                 data: Array.from(this.fileData || [])
             });
-            return new Uint8Array(result);
+            if (!result || !Array.isArray(result.image_data)) {
+                throw new Error('Tauri render_canvas returned an invalid RenderResult');
+            }
+            return new Uint8Array(result.image_data);
         } catch (error) {
             console.error('[Tauri] Render error:', error);
             throw error;
@@ -156,6 +160,29 @@ export function initializeTauriAdapter() {
     
     // Override file operations
     window.TauriFileOps = TauriFileOperations;
+
+    window.openFile = async () => {
+        const result = await TauriFileOperations.openFile();
+        if (!result) return;
+        const state = window.XVGSystem?.state?.appState || window.XVGSystem?.appState;
+        if (!state) throw new Error('Editor state is not initialized');
+        hydrateEditorState(state, decodeEditorState(result.data), result.path);
+    };
+    window.saveFile = async () => {
+        const state = window.XVGSystem?.state?.appState || window.XVGSystem?.appState;
+        if (!state) throw new Error('Editor state is not initialized');
+        const path = await TauriFileOperations.saveFile(
+            encodeEditorState(state),
+            state.currentFilename || 'untitled.xvg',
+        );
+        if (path) state.currentFilename = path;
+    };
+    window.saveFileAs = async () => {
+        const state = window.XVGSystem?.state?.appState || window.XVGSystem?.appState;
+        if (!state) throw new Error('Editor state is not initialized');
+        const path = await TauriFileOperations.saveFile(encodeEditorState(state), 'untitled.xvg');
+        if (path) state.currentFilename = path;
+    };
     
     // Detect Tauri environment
     window.isTauri = true;

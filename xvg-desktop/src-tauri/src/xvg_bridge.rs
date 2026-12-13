@@ -150,6 +150,16 @@ impl XVGBridge {
         }
     }
 
+    pub async fn render_canvas_bytes_impl(
+        &self,
+        data: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) -> Result<RenderResult, String> {
+        let file = xvg_core::File::decode(&data).map_err(|e| e.to_string())?;
+        self.render_canvas_impl(file.paths, width, height).await
+    }
+
     pub async fn convert_to_sdf_impl(
         &self,
         paths: Vec<PathRecord>,
@@ -799,11 +809,11 @@ pub async fn save_file(
 #[tauri::command]
 pub async fn render_canvas(
     bridge: tauri::State<'_, Arc<XVGBridge>>,
-    content: Vec<PathRecord>,
+    data: Vec<u8>,
     width: u32,
     height: u32,
 ) -> Result<RenderResult, String> {
-    bridge.render_canvas_impl(content, width, height).await
+    bridge.render_canvas_bytes_impl(data, width, height).await
 }
 
 #[tauri::command]
