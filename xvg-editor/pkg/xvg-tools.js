@@ -829,10 +829,27 @@ export class SelectionTool {
 // ============================================================================
 
 export function initializeTools(coreInstance) {
-  coreInstance.state.tools.pan = new PanTool(coreInstance);
-  coreInstance.state.tools.selection = new SelectionTool(coreInstance);
-  coreInstance.state.tools.image = new ImageTool(coreInstance);
-  
+  if (!coreInstance?.state?.tools) {
+    throw new Error('XVG core tool state is not initialized');
+  }
+
+  const pan = new PanTool(coreInstance);
+  const selection = new SelectionTool(coreInstance);
+  const image = new ImageTool(coreInstance);
+
+  coreInstance.state.tools.pan = pan;
+  coreInstance.state.tools.selection = selection;
+  coreInstance.state.tools.image = image;
+
+  // The canonical core pointer dispatcher consumes these established global
+  // instance names. Keep the instances in state while preserving that
+  // compatibility boundary for selection, pan, and image interactions.
+  Object.assign(window, {
+    XVGPanTool: pan,
+    XVGSelectionTool: selection,
+    XVGImageTool: image,
+  });
+
   notify('info', 'Base canvas tools initialized.');
   return coreInstance.state.tools;
 }
