@@ -4,10 +4,11 @@
   "description": "XVG (eXtended Vector Graphics) Editor - WebAssembly Frontend",
   "main": "index.html",
   "scripts": {
-    "start": "http-server . -c-1",
+    "start": "http-server . -c-1 -a 0.0.0.0 -p 8080",
     "build": "webpack --mode production",
     "dev": "webpack --mode development",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "serve": "http-server . -c-1 -a 0.0.0.0 -p 8080"
   },
   "keywords": [
     "xvg",

@@ -4426,12 +4426,29 @@ function __xvg_loadImage(url, onload, onerror){
     toggleGuideLock
   });
 
+  function toggleGridMode() { appState.grid.mode = appState.grid.mode === 'canvas' ? 'static' : 'canvas'; renderCanvas(); showNotification(`Grid mode: ${appState.grid.mode}`, 'info'); }
+  function setSubtleGrid() { appState.grid.color = 'rgba(0,0,0,0.16)'; appState.grid.majorLineColor = 'rgba(50,50,50,0.35)'; appState.grid.minorLineColor = 'rgba(30,30,30,0.16)'; renderCanvas(); }
+  function setNormalGrid() { appState.grid.color = 'rgba(0,0,0,0.3)'; appState.grid.majorLineColor = 'rgba(50,50,50,0.8)'; appState.grid.minorLineColor = 'rgba(30,30,30,0.4)'; renderCanvas(); }
+  function toggleRulers() { toggleRulersDisplay(); }
+  function toggleGuides() { toggleGuidesDisplay(); }
+  function showPanel(panelName) { if (typeof window.showPanel === 'function' && window.showPanel !== showPanel) return window.showPanel(panelName); document.querySelectorAll('.tab-content').forEach(node => node.classList.remove('active')); document.getElementById(`${panelName}-tab`)?.classList.add('active'); }
+  function openSDFPanel() { showPanel('sdf'); }
+  function open3DPanel() { showPanel('3d'); }
+  function openShaderPanel() { showPanel('shaders'); }
+  function trainSDF() { return convertToSDF(); }
+  function evaluateSDF() { const x = Number(document.getElementById('sdf-x')?.value || 0); const y = Number(document.getElementById('sdf-y')?.value || 0); return evaluateSDFAtPoint(x, y); }
+  function exportSDF() { return exportSDFModel(); }
+  function updateSDFSmoothness(value) { const raw = value?.target?.value ?? document.getElementById('sdf-smoothness')?.value ?? value ?? 50; appState.sdfSmoothness = Number(raw) / 100; const label = document.getElementById('sdf-smoothness-value'); if (label) label.textContent = `${Math.round(appState.sdfSmoothness * 100)}%`; return appState.sdfSmoothness; }
+  function generate3DMesh() { return extrudePath(); }
+  function export3D() { const meshes = appState.threeDMeshes || (appState.threeD ? [appState.threeD] : []); if (!meshes.length) return showNotification('Generate a 3D mesh before exporting', 'warning'); const blob = new Blob([JSON.stringify(meshes, null, 2)], { type: 'application/json' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'xvg-3d-mesh.json'; link.click(); URL.revokeObjectURL(url); return true; }
+  function saveShader() { const shader = appState.shaders?.[appState.shaders.length - 1]; if (!shader) return showNotification('Compile a shader before saving', 'warning'); const blob = new Blob([shader.code], { type: 'text/plain' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `${shader.id || 'shader'}.wgsl`; link.click(); URL.revokeObjectURL(url); return true; }
+
   /* =============================
    * View helpers
    * ============================= */
   function zoomIn() { appState.canvasTransform.zoom = Math.min(10, (appState.canvasTransform.zoom || 1) * 1.2); updateCanvasTransformLabel(); renderCanvas(); showNotification(`Zoom: ${Math.round(appState.canvasTransform.zoom * 100)}%`); }
   function zoomOut() { appState.canvasTransform.zoom = Math.max(0.1, (appState.canvasTransform.zoom || 1) / 1.2); updateCanvasTransformLabel(); renderCanvas(); showNotification(`Zoom: ${Math.round(appState.canvasTransform.zoom * 100)}%`); }
-  function fitToView() { appState.canvasTransform.zoom = 1; appState.canvasTransform.pan_x = 0; appState.canvasTransform.pan_y = 0; updateCanvasTransformLabel(); renderCanvas(); }
+  function fitToView() { autoFitToView(); }
   function actualSize() { appState.canvasTransform.zoom = 1; appState.canvasTransform.pan_x = 0; appState.canvasTransform.pan_y = 0; updateCanvasTransformLabel(); renderCanvas(); }
   function toggleGrid() { appState.grid.visible = !appState.grid.visible; renderCanvas(); }
   
@@ -5509,7 +5526,7 @@ fn main() -> @location(0) vec4<f32> {
     startGuideCreation,
     // Missing functions that HTML onclick handlers need
     undo, redo, copy, cut, paste, deleteSelected, selectAll, deselectAll,
-    zoomIn, zoomOut, fitToView, actualSize, autoFitToView,
+    zoomIn, zoomOut, fitToView, actualSize, autoFitToView, toggleGridMode, setSubtleGrid, setNormalGrid, toggleRulers, toggleGuides, showPanel, openSDFPanel, open3DPanel, openShaderPanel, trainSDF, evaluateSDF, exportSDF, updateSDFSmoothness, generate3DMesh, export3D, saveShader,
     closeAllMenus, toggleMenu,
     // Canvas management
     markCanvasDirty,
@@ -6205,6 +6222,11 @@ fn main() -> @location(0) vec4<f32> {
           compilationResult = await compileWGSLShader(code);
         }
         
+        if (!compilationResult || compilationResult.success !== true) {
+          const detail = compilationResult?.errors || compilationResult?.message || 'The shader compiler did not report success';
+          throw new Error(Array.isArray(detail) ? detail.join('\n') : String(detail));
+        }
+
         // Store compiled shader
         if (!appState.shaders) appState.shaders = [];
         const shader = {
@@ -8871,7 +8893,7 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
     testAllEngines, addTestShapes, add3DDemo,
     // Missing functions that HTML onclick handlers need
     undo, redo, copy, cut, paste, deleteSelected, selectAll, deselectAll,
-    zoomIn, zoomOut, fitToView, actualSize, autoFitToView,
+    zoomIn, zoomOut, fitToView, actualSize, autoFitToView, toggleGridMode, setSubtleGrid, setNormalGrid, toggleRulers, toggleGuides, showPanel, openSDFPanel, open3DPanel, openShaderPanel, trainSDF, evaluateSDF, exportSDF, updateSDFSmoothness, generate3DMesh, export3D, saveShader,
     closeAllMenus, toggleMenu,
     // Canvas management
     markCanvasDirty,
