@@ -147,6 +147,7 @@
                         <button class="menu-option" onclick="add3DDemo(); closeAllMenus()">Add 3D Demo</button>
                     </div>
                 </div>
+                <button class="menu-item mobile-tools-toggle" id="mobile-tools-toggle" type="button" aria-controls="left-sidebar" aria-expanded="false" onclick="toggleMobileTools()">Tools</button>
             </div>
             <!-- Centered XVG Logo -->
             <div class="menu-center-logo">
@@ -306,7 +307,7 @@
         <!-- MAIN CONTENT -->
         <div class="main-content">
             <!-- LEFT SIDEBAR -->
-            <div class="left-sidebar">
+            <div class="left-sidebar" id="left-sidebar">
                 <div class="sidebar-section">
                     <h4>Tools</h4>
                     <div class="tool-category">
@@ -901,6 +902,17 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
             'select', 'grab', 'pan', 'pen', 'line', 'rectangle', 'circle', 'polygon',
             'text', 'eraser', 'cut-freeform', 'cut-box', 'move-cut-pieces'
         ]);
+        window.toggleMobileTools = function(forceOpen) {
+            const sidebar = document.getElementById('left-sidebar');
+            const toggle = document.getElementById('mobile-tools-toggle');
+            if (!sidebar) return false;
+            const isOpen = typeof forceOpen === 'boolean'
+                ? forceOpen
+                : !sidebar.classList.contains('mobile-open');
+            sidebar.classList.toggle('mobile-open', isOpen);
+            toggle?.setAttribute('aria-expanded', String(isOpen));
+            return isOpen;
+        };
         window.selectTool = function(tool) {
             if (!supportedTools.has(tool)) {
                 console.info(`Tool "${tool}" is not implemented in the canonical editor.`);
@@ -908,6 +920,7 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
                 return false;
             }
             window.setTool(tool === 'pan' ? 'grab' : tool);
+            window.toggleMobileTools(false);
             return true;
         };
 
@@ -1068,11 +1081,18 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
             if (menuBar && !menuBar.contains(event.target)) {
                 closeAllMenus();
             }
+            const sidebar = document.getElementById('left-sidebar');
+            const toggle = document.getElementById('mobile-tools-toggle');
+            if (sidebar?.classList.contains('mobile-open') &&
+                !sidebar.contains(event.target) && !toggle?.contains(event.target)) {
+                window.toggleMobileTools?.(false);
+            }
         });
         
         document.addEventListener('keydown', function(event) {
             if (event.key === 'Escape') {
                 closeAllMenus();
+                window.toggleMobileTools?.(false);
             }
         });
 

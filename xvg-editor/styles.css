@@ -46,7 +46,7 @@ body{font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-se
     color: #ffffff;
     overflow: hidden;}
 .app-container{display: grid;
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto auto minmax(0, 1fr);
     grid-template-columns: 1fr;
     grid-template-areas:
         "menu-bar"
@@ -291,13 +291,17 @@ input[type="color"].text-color-picker{width: 50px;
 .toolbar{grid-area: toolbar;
     display: flex;
     align-items: center;
-    justify-content: space-between; /* Evenly distribute groups */
+    justify-content: flex-start;
     background: #2a2a2a;
     padding: 6px 8px; /* Reduced horizontal padding */
     border-bottom: 1px solid #3a3a3a;
     flex-wrap: nowrap; /* Prevent wrapping */
     height: 50px; /* Set a fixed height */
-    overflow: hidden; /* Prevent overflow */}
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
+    scrollbar-width: thin;}
 .toolbar-group{display: flex;
     gap: 6px;
     align-items: center;}
@@ -394,8 +398,8 @@ input[type="color"].text-color-picker{width: 50px;
     gap: 0;
     overflow: visible;
     transition: grid-template-columns 0.3s ease;
-    height: calc(100vh - 66px);
-    min-height: 600px;}
+    height: auto;
+    min-height: 0;}
 .left-sidebar{grid-area: left-sidebar;
     width: 325px;
     background: #2a2a2a;
@@ -585,7 +589,8 @@ input[type="color"].text-color-picker{width: 50px;
         "left-ruler canvas-wrapper";
     height: 100%;
     min-height: 0;
-    z-index: 1;}
+    z-index: 1;
+    touch-action: none;}
 .main-content:has(.left-sidebar.collapsed) .canvas-container{margin-left: 0;}
 #main-canvas{position: relative;
     z-index: 10;
@@ -1202,8 +1207,8 @@ select.form-control{-webkit-appearance: none;
 .drag-content p{font-size: 16px;
     color: #cccccc;
     margin: 0;}
-html, body{-ms-touch-action: none;
-    touch-action: none;
+html, body{-ms-touch-action: auto;
+    touch-action: auto;
     -webkit-user-select: none;
     -moz-user-select: none;
     -ms-user-select: none;
@@ -1517,12 +1522,138 @@ html, body{-ms-touch-action: none;
     border: 1px solid #4a4a4a;
     border-radius: 6px;
     padding: 8px;}
-@media (max-width: 1200px){.left-sidebar, .right-sidebar {
-        width: 200px;}
+@media (max-width: 1400px) {
+    .left-sidebar {
+        width: 280px;
+    }
+    .right-sidebar {
+        width: 300px;
+    }
+    .main-content {
+        grid-template-columns: minmax(0, 280px) minmax(400px, 1fr) minmax(0, 300px);
+        min-width: 0;
+    }
 }
 
-@media (max-width: 800px){.left-sidebar, .right-sidebar {
-        display: none;}
+@media (max-width: 1200px) {
+    .left-sidebar {
+        width: 200px;
+    }
+    .right-sidebar {
+        width: 260px;
+    }
+    .main-content {
+        grid-template-columns: minmax(0, 200px) minmax(0, 1fr) minmax(0, 260px);
+        min-width: 0;
+    }
+    .toolbar {
+        justify-content: flex-start;
+        overflow-x: auto;
+        overflow-y: hidden;
+        -webkit-overflow-scrolling: touch;
+    }
+    .toolbar-group, .toolbar-divider {
+        flex-shrink: 0;
+    }
+    .toolbar-divider {
+        margin: 0 8px;
+    }
+}
+
+@media (max-width: 1100px) {
+    .menu-bar {
+        justify-content: flex-start;
+        padding: 8px;
+        min-height: 46px;
+    }
+    .menu-group {
+        position: relative;
+        left: auto;
+    }
+    .menu-center-logo {
+        display: none;
+    }
+}
+
+#notification-container {
+    pointer-events: none !important;
+}
+
+.mobile-tools-toggle {
+    display: none;
+}
+
+@media (max-width: 800px) {
+    .mobile-tools-toggle {
+        display: inline-flex;
+        align-items: center;
+    }
+    #notification-container {
+        top: auto !important;
+        right: 8px !important;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 8px) !important;
+        left: auto !important;
+        max-width: calc(100vw - 16px);
+    }
+    .left-sidebar {
+        display: block;
+        position: fixed;
+        top: calc(96px + env(safe-area-inset-top, 0px));
+        right: auto;
+        bottom: env(safe-area-inset-bottom, 0px);
+        left: 0;
+        width: min(280px, 85vw);
+        overflow-x: hidden;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
+        z-index: 20000;
+        transform: translateX(-105%);
+        visibility: hidden;
+        pointer-events: none;
+        transition: transform 0.22s ease, visibility 0.22s ease;
+        box-shadow: 4px 0 18px rgba(0, 0, 0, 0.45);
+    }
+    .left-sidebar.mobile-open {
+        width: min(280px, 85vw);
+        transform: translateX(0);
+        visibility: visible;
+        pointer-events: auto;
+    }
+    .right-sidebar {
+        display: none;
+    }
+    .main-content {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "canvas-area";
+        min-width: 0;
+    }
+    .menu-bar {
+        justify-content: flex-start;
+        padding: 8px;
+    }
+    .menu-group {
+        position: relative;
+        left: auto;
+        gap: 4px;
+    }
+    .menu-center-logo {
+        display: none;
+    }
+    .menu-item {
+        padding: 6px 8px;
+    }
+    .toolbar {
+        height: 50px;
+        touch-action: pan-x;
+    }
+    .canvas-container {
+        grid-template-columns: 30px minmax(0, 1fr);
+        min-width: 0;
+    }
+    .canvas-wrapper {
+        min-width: 0;
+    }
 }
 
 
@@ -1856,29 +1987,30 @@ img[data-src][src] {
 /* XVG Logo positioning at bottom of right panel */
 .xvg-logo-container {
     position: absolute;
-    bottom: 250px;
+    bottom: 12px;
     left: 0;
     right: 0;
     display: flex;
     justify-content: center;
-    align-items: center;
+    align-items: flex-end;
     width: 100%;
     padding: 0 16px;
     pointer-events: none;
+    z-index: 0;
 }
 
 .xvg-logo {
-    width: 100%;
-    max-height: 500px;
+    width: 72px;
+    max-height: 72px;
     height: auto;
-    opacity: 0.8;
+    opacity: 0.08;
     transition: opacity 0.3s ease;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
     object-fit: contain;
 }
 
 .xvg-logo:hover {
-    opacity: 1;
+    opacity: 0.08;
 }
 
 /* Font and Size Select Styling */
@@ -2084,4 +2216,3 @@ img[data-src][src] {
 .layer-delete-btn:hover .layer-icon {
     filter: brightness(1.2) contrast(1.2);
 }
-
