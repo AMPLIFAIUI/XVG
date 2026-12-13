@@ -238,12 +238,6 @@ export class CollaborationManager {
         return;
       }
       
-      // Apply using XVGRuntime
-      if (window.xvg_wasm && window.xvg_wasm.XVGRuntime) {
-        // TODO: Call applyCrdtOp method once the runtime is properly integrated
-        console.log('[Collab] Applying operation via XVGRuntime:', op);
-      }
-      
       // Apply to local state
       const state = window.XVGSystem?.state?.appState;
       if (!state) return;

@@ -33,6 +33,7 @@ async fn main() {
             xvg_bridge::open_file,
             xvg_bridge::save_file,
             xvg_bridge::render_canvas,
+            xvg_bridge::extract_format,
             xvg_bridge::convert_to_sdf,
             xvg_bridge::compile_shader,
             xvg_bridge::extrude_path,

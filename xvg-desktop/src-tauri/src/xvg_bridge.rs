@@ -817,6 +817,16 @@ pub async fn render_canvas(
 }
 
 #[tauri::command]
+pub async fn extract_format(format: String, data: Vec<u8>) -> Result<Vec<u8>, String> {
+    let file = xvg_core::File::decode(&data).map_err(|e| e.to_string())?;
+    match format.to_ascii_lowercase().as_str() {
+        "svg" => Ok(xvg_core::export::file_to_svg(&file).into_bytes()),
+        "png" => Err("PNG extraction is not available in the native bridge; use the runtime renderer".to_string()),
+        other => Err(format!("Unsupported extraction format: {other}")),
+    }
+}
+
+#[tauri::command]
 pub async fn convert_to_sdf(
     bridge: tauri::State<'_, Arc<XVGBridge>>,
     paths: Vec<PathRecord>,
