@@ -976,6 +976,7 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
             const menus = document.querySelectorAll('.menu-content');
             menus.forEach(menu => {
                 menu.classList.remove('show');
+                menu.style.display = 'none';
             });
         }
         
@@ -985,13 +986,16 @@ fn fragment_main() -&gt; @location(0) vec4&lt;f32&gt; {
             allMenus.forEach(menu => {
                 if (menu.id !== menuId) {
                     menu.classList.remove('show');
+                    menu.style.display = 'none';
                 }
             });
 
             const menu = document.getElementById(menuId);
             if (menu) {
                 console.log('[Menu] Found menu element:', menuId);
-                menu.classList.toggle('show');
+                const isOpening = !menu.classList.contains('show');
+                menu.classList.toggle('show', isOpening);
+                menu.style.display = isOpening ? 'block' : 'none';
                 console.log('[Menu] Menu', menuId, 'is now:', menu.classList.contains('show') ? 'visible' : 'hidden');
             } else {
                 console.error('[Menu] Menu element not found:', menuId);
