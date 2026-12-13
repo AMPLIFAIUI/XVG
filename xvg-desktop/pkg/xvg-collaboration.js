@@ -16,6 +16,7 @@ export class CollaborationManager {
     this.reconnectAttempts = 0;
     this.maxReconnectAttempts = 5;
     this.reconnectDelay = 1000;
+    this.endpoint = window.XVG_COLLAB_URL || '';
     
     // CRDT operation queue
     this.pendingOps = [];
@@ -49,31 +50,38 @@ export class CollaborationManager {
         this.username = username;
       }
       
-      // For now, use a mock WebSocket connection
-      // In production, this would connect to a real collaboration server
-      console.log('[Collab] Connecting to session:', this.sessionId);
-      
-      // Mock connection (replace with real WebSocket in production)
-      this.setupMockConnection();
-      
-      this.isConnected = true;
-      this.reconnectAttempts = 0;
-      
-      console.log('[Collab] Connected successfully', {
-        sessionId: this.sessionId,
-        userId: this.userId,
-        username: this.username
-      });
-      
-      // Update UI
-      this.updateConnectionStatus(true);
-      
-      // Notify other users
-      this.broadcastPresence();
+      if (!this.endpoint) {
+        throw new Error('Collaboration server URL is not configured (set window.XVG_COLLAB_URL)');
+      }
+      if (typeof WebSocket === 'undefined') {
+        throw new Error('WebSocket is unavailable in this environment');
+      }
+
+      const url = new URL(this.endpoint, window.location.href);
+      url.searchParams.set('sessionId', this.sessionId);
+      url.searchParams.set('userId', this.userId);
+      this.ws = new WebSocket(url);
+      this.ws.onopen = () => {
+        this.isConnected = true;
+        this.reconnectAttempts = 0;
+        this.updateConnectionStatus(true);
+        this.send({ type: 'join', sessionId: this.sessionId });
+        this.flushPendingMessages();
+        this.broadcastPresence();
+      };
+      this.ws.onmessage = (event) => this.handleMessage(event.data);
+      this.ws.onerror = (event) => this.handleConnectionError(new Error('Collaboration WebSocket error'));
+      this.ws.onclose = () => {
+        this.isConnected = false;
+        this.ws = null;
+        this.updateConnectionStatus(false);
+      };
       
     } catch (error) {
       console.error('[Collab] Connection error:', error);
-      this.handleConnectionError(error);
+      this.isConnected = false;
+      this.updateConnectionStatus(false);
+      if (this.endpoint) this.handleConnectionError(error);
     }
   }
   
@@ -113,25 +121,31 @@ export class CollaborationManager {
     }
   }
   
-  /**
-   * Setup mock WebSocket connection for testing
-   * In production, replace with real WebSocket connection
-   */
-  setupMockConnection() {
-    this.ws = {
-      send: (data) => {
-        console.log('[Collab] [Mock] Sending:', data);
-      },
-      close: () => {
-        console.log('[Collab] [Mock] Connection closed');
-      },
-      onmessage: null,
-      onerror: null,
-      onclose: null
-    };
-    
-    // Simulate receiving messages (for testing)
-    // In production, this would be handled by the real WebSocket
+  flushPendingMessages() {
+    const queued = this.pendingOps.splice(0);
+    for (const message of queued) this.send(message);
+  }
+
+  handleMessage(raw) {
+    try {
+      const message = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!message || message.userId === this.userId) return;
+      if (message.type === 'crdt_op') this.applyOperation(message);
+      else if (message.type === 'presence') {
+        this.peers.set(message.userId, {
+          username: message.username || message.userId,
+          cursor: message.cursor || { x: 0, y: 0 },
+          selection: message.selection || [],
+          color: message.color || this.getUserColor(),
+        });
+        this.updateConnectionStatus(this.isConnected);
+      } else if (message.type === 'peer_left') {
+        this.peers.delete(message.userId);
+        this.updateConnectionStatus(this.isConnected);
+      }
+    } catch (error) {
+      console.error('[Collab] Invalid server message:', error);
+    }
   }
   
   /**
