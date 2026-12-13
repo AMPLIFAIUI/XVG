@@ -45,22 +45,21 @@ export class PanTool {
   
   updatePan(screenPoint) {
     if (!this.isPanning || !this.lastPanPoint || !this.core) return;
-    
     const deltaX = screenPoint.x - this.lastPanPoint.x;
     const deltaY = screenPoint.y - this.lastPanPoint.y;
-    
+    const canvas = document.getElementById('main-canvas');
+    const rect = canvas?.getBoundingClientRect?.();
+    const scaleX = rect?.width ? canvas.width / rect.width : 1;
+    const scaleY = rect?.height ? canvas.height / rect.height : 1;
     const dynamicSensitivity = this.baseSensitivity;
-    
-    this.core.state.appState.canvasTransform.pan_x += deltaX * dynamicSensitivity;
-    this.core.state.appState.canvasTransform.pan_y += deltaY * dynamicSensitivity;
-    
+    this.core.state.appState.canvasTransform.pan_x += deltaX * scaleX * dynamicSensitivity;
+    this.core.state.appState.canvasTransform.pan_y += deltaY * scaleY * dynamicSensitivity;
     this.panVelocity.x = deltaX * 0.1;
     this.panVelocity.y = deltaY * 0.1;
-    
     this.lastPanPoint = screenPoint;
     this.core.renderCanvas();
   }
-  
+
   finishPan() {
     this.isPanning = false;
     this.lastPanPoint = null;
@@ -164,33 +163,26 @@ export class SelectionTool {
    * Uses the XVGUtils.toWorld function for consistency
    */
   screenToWorld(screenX, screenY) {
-    if (window.XVGUtils && window.XVGUtils.toWorld) {
-      return window.XVGUtils.toWorld(screenX, screenY);
-    }
-    
-    // Fallback
+    const canvas = document.getElementById('main-canvas');
+    const rect = canvas?.getBoundingClientRect?.();
+    if (this.core?.screenToCanvas && rect) return this.core.screenToCanvas(screenX + rect.left, screenY + rect.top);
     const transform = this.core.state.appState.canvasTransform;
-    return {
-      x: (screenX - transform.pan_x) / transform.zoom,
-      y: (screenY - transform.pan_y) / transform.zoom
-    };
+    return { x: (screenX - transform.pan_x) / transform.zoom, y: (screenY - transform.pan_y) / transform.zoom };
   }
-  
+
   /**
    * Convert world (canvas) coordinates to screen coordinates
    * Uses the XVGUtils.toScreen function for consistency
    */
   worldToScreen(worldX, worldY) {
-    if (window.XVGUtils && window.XVGUtils.toScreen) {
-      return window.XVGUtils.toScreen(worldX, worldY);
+    const canvas = document.getElementById('main-canvas');
+    const rect = canvas?.getBoundingClientRect?.();
+    if (this.core?.canvasToScreen && rect) {
+      const point = this.core.canvasToScreen(worldX, worldY);
+      return { x: point.x - rect.left, y: point.y - rect.top };
     }
-    
-    // Fallback
     const transform = this.core.state.appState.canvasTransform;
-    return {
-      x: worldX * transform.zoom + transform.pan_x,
-      y: worldY * transform.zoom + transform.pan_y
-    };
+    return { x: worldX * transform.zoom + transform.pan_x, y: worldY * transform.zoom + transform.pan_y };
   }
 
   normalizeScreenPoint(pointOrX, screenY) {

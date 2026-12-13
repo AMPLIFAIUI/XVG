@@ -522,65 +522,37 @@ function __xvg_loadImage(url, onload, onerror){
     if (globalCtx) globalCtx.setTransform(1, 0, 0, 1, 0, 0); 
   }
   
+  // Convert viewport coordinates to document/world coordinates.  Canvas CSS size and
+  // backing-store size can differ (especially on mobile/high-DPI screens), so the
+  // conversion first enters backing-pixel canvas space and only then inverts the
+  // document transform.  The JS and WASM renderers use this same contract.
   function screenToCanvas(screenX, screenY) {
-    if (!globalCanvas) {
-      return { x: 0, y: 0 };
-    }
-    
-    // Basic coordinate conversion should always work
-    const r = globalCanvas.getBoundingClientRect();
-    const z = appState.canvasTransform.zoom || 1;
-    const px = appState.canvasTransform.pan_x || 0;
-    const py = appState.canvasTransform.pan_y || 0;
-    
-    // Correct coordinate conversion: subtract canvas offset, then apply inverse transform
-    const result = { 
-      x: (screenX - r.left - px) / z, 
-      y: (screenY - r.top - py) / z 
-    };
-    
-    // Debug logging removed to prevent spam
-    
-    // Optional: Use XVGRenderer if available for enhanced precision
-    if (rendererInstance) {
-      try {
-        const wasmResult = rendererInstance.screen_to_world(screenX, screenY);
-        // Debug logging removed to prevent spam
-        return { x: wasmResult.x, y: wasmResult.y };
-      } catch (error) {
-        console.error("Error using XVGRenderer.screen_to_world:", error);
-        // Continue with basic calculation
-      }
-    }
-    
-    return result;
+    if (!globalCanvas) return { x: 0, y: 0 };
+    const rect = globalCanvas.getBoundingClientRect();
+    const cssWidth = rect.width || globalCanvas.width || 1;
+    const cssHeight = rect.height || globalCanvas.height || 1;
+    const backingX = (screenX - rect.left) * (globalCanvas.width / cssWidth);
+    const backingY = (screenY - rect.top) * (globalCanvas.height / cssHeight);
+    const z = Number(appState.canvasTransform.zoom) || 1;
+    const px = Number(appState.canvasTransform.pan_x) || 0;
+    const py = Number(appState.canvasTransform.pan_y) || 0;
+    return { x: (backingX - px) / z, y: (backingY - py) / z };
   }
-  
+
   function canvasToScreen(canvasX, canvasY) {
     if (!globalCanvas) return { x: 0, y: 0 };
-    
-    // Basic coordinate conversion should always work
-    const r = globalCanvas.getBoundingClientRect();
-    const z = appState.canvasTransform.zoom || 1;
-    const px = appState.canvasTransform.pan_x || 0;
-    const py = appState.canvasTransform.pan_y || 0;
-    
-    const result = { x: canvasX * z + px + r.left, y: canvasY * z + py + r.top };
-    
-    // Optional: Use XVGRenderer if available for enhanced precision
-    if (rendererInstance) {
-      try {
-        const wasmResult = rendererInstance.world_to_screen(canvasX, canvasY);
-        return { x: wasmResult.x, y: wasmResult.y };
-      } catch (error) {
-        console.error("Error using XVGRenderer.world_to_screen:", error);
-        // Continue with basic calculation
-      }
-    }
-    
-    return result;
+    const rect = globalCanvas.getBoundingClientRect();
+    const cssWidth = rect.width || globalCanvas.width || 1;
+    const cssHeight = rect.height || globalCanvas.height || 1;
+    const z = Number(appState.canvasTransform.zoom) || 1;
+    const px = Number(appState.canvasTransform.pan_x) || 0;
+    const py = Number(appState.canvasTransform.pan_y) || 0;
+    return {
+      x: rect.left + (canvasX * z + px) * (cssWidth / globalCanvas.width),
+      y: rect.top + (canvasY * z + py) * (cssHeight / globalCanvas.height)
+    };
   }
-  
+
   function updateRendererTransform() {
     // Basic canvas transform always works
     if (globalCtx) {
@@ -950,8 +922,8 @@ function __xvg_loadImage(url, onload, onerror){
           const [x1, y1, x2, y2] = path.data;
           globalCtx.rect(x1, y1, x2 - x1, y2 - y1);
         } else if (path.type === 'circle') {
-          const [cx, cy, ex, ey] = path.data;
-          const r = Math.hypot(ex - cx, ey - cy);
+          const [cx, cy, a, b] = path.data;
+          const r = path.data.length >= 4 ? Math.hypot(a - cx, b - cy) : Math.abs(a || 0);
           globalCtx.arc(cx, cy, r, 0, Math.PI * 2);
         } else {
           globalCtx.moveTo(path.data[0], path.data[1]);
@@ -1062,8 +1034,7 @@ function __xvg_loadImage(url, onload, onerror){
       case 'circle': {
         if (pts.length >= 2) {
           const c = pts[0], e = pts[1];
-          // Circle: c is center, e is edge point for radius calculation
-          const radius = Math.sqrt(Math.pow(e.x - c.x, 2) + Math.pow(e.y - c.y, 2));
+          const radius = Math.hypot(e.x - c.x, e.y - c.y);
           globalCtx.arc(c.x, c.y, radius, 0, Math.PI * 2);
           if (style.fill && style.fill.color && Array.isArray(style.fill.color) && style.fill.color.length >= 4) { 
             const [r0, g0, b0, a0] = style.fill.color; 
@@ -2440,8 +2411,8 @@ function __xvg_loadImage(url, onload, onerror){
           break;
         }
         case 'circle': {
-          const [cx, cy, ex, ey] = path.data;
-          const radius = Math.hypot(ex - cx, ey - cy);
+          const [cx, cy, a, b] = path.data;
+          const radius = path.data.length >= 4 ? Math.hypot(a - cx, b - cy) : Math.abs(a || 0);
           const distance = Math.hypot(x - cx, y - cy);
           
           if (Math.abs(distance - radius) <= eraserRadius) {
@@ -2790,7 +2761,7 @@ function __xvg_loadImage(url, onload, onerror){
       case 'circle': {
         const c = pts[0], e = pts[1]; 
         // Circle: c is center, e is edge point for radius calculation
-        const radius = Math.sqrt(Math.pow(e.x - c.x, 2) + Math.pow(e.y - c.y, 2));
+        const radius = Math.hypot(e.x - c.x, e.y - c.y);
         path = { type: 'circle', data: [c.x, c.y, radius] }; 
         break;
       }
@@ -8287,9 +8258,31 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
       const canvasElement = globalCanvas || canvas;
       
       if (canvasElement) {
-        canvasElement.addEventListener('mousedown', handleMouseDown);
-        canvasElement.addEventListener('mousemove', handleMouseMove);
-        canvasElement.addEventListener('mouseup', handleMouseUp);
+        // Pointer Events unify mouse, pen, and touch.  Capture keeps a drawing
+        // alive when a finger leaves the canvas during a drag.
+        canvasElement.style.touchAction = 'none';
+        canvasElement.addEventListener('pointerdown', (event) => {
+          if (event.pointerType === 'touch' || event.pointerType === 'pen') event.preventDefault();
+          try { canvasElement.setPointerCapture(event.pointerId); } catch (_) {}
+          handleMouseDown(event);
+        }, { passive: false });
+        canvasElement.addEventListener('pointermove', (event) => {
+          if (event.pointerType === 'touch' || event.pointerType === 'pen') event.preventDefault();
+          handleMouseMove(event);
+        }, { passive: false });
+        canvasElement.addEventListener('pointerup', (event) => {
+          if (event.pointerType === 'touch' || event.pointerType === 'pen') event.preventDefault();
+          handleMouseUp(event);
+          try { canvasElement.releasePointerCapture(event.pointerId); } catch (_) {}
+        }, { passive: false });
+        canvasElement.addEventListener('pointercancel', (event) => {
+          handleMouseUp(event);
+          appState.isDrawing = false;
+          appState.currentPath = [];
+          appState.drawingType = null;
+          try { canvasElement.releasePointerCapture(event.pointerId); } catch (_) {}
+          renderCanvas();
+        });
         canvasElement.addEventListener('dblclick', handleDoubleClick);
         canvasElement.addEventListener('wheel', handleWheel, { passive: false });
         
@@ -8339,6 +8332,16 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
       window.addEventListener('resize', handleResize);
     }
   }
+
+  window.toggleMobileTools = function(force) {
+    const sidebar = document.getElementById('left-sidebar');
+    const toggle = document.getElementById('mobile-tools-toggle');
+    if (!sidebar) return false;
+    const open = typeof force === 'boolean' ? force : !sidebar.classList.contains('mobile-open');
+    sidebar.classList.toggle('mobile-open', open);
+    if (toggle) toggle.setAttribute('aria-expanded', String(open));
+    return open;
+  };
 
   window.XVGInitializer = XVGInitializer;
 
