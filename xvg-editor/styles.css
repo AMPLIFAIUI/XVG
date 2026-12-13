@@ -1577,20 +1577,54 @@ html, body{-ms-touch-action: auto;
 
 @media (min-width: 801px) and (max-width: 1630px) {
     .toolbar {
-        height: auto;
+        height: 50px;
         min-height: 50px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-content: center;
-        row-gap: 4px;
-        overflow-x: hidden;
-        overflow-y: visible;
-    }
-    .toolbar-group,
-    .toolbar-divider {
-        flex-shrink: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: thin;
     }
     .toolbar-divider {
-        margin: 0 8px;
+        margin: 0 2px;
+    }
+    .toolbar > .toolbar-group {
+        gap: 1px;
+    }
+    .toolbar .panel-buttons {
+        gap: 2px;
+    }
+    .toolbar > .toolbar-group .toolbar-btn {
+        width: 33px;
+        min-width: 33px;
+        height: 33px;
+        margin: 0;
+        padding: 0;
+    }
+    .toolbar .panel-btn {
+        width: 33px;
+        height: 33px;
+    }
+    .toolbar-select {
+        min-width: 58px;
+        height: 33px;
+        padding: 2px 4px;
+    }
+    #font-family {
+        width: 105px;
+        min-width: 105px;
+    }
+    #font-size {
+        width: 54px;
+        min-width: 54px;
+    }
+    .toolbar-color-picker {
+        width: 42px;
+        height: 33px;
+    }
+    .toolbar-btn img[src*="icons8-"] {
+        width: 23px !important;
+        height: 23px !important;
     }
 }
 
