@@ -84,8 +84,8 @@ XVG (eXtended Vector Graphics) is a binary vector graphics format designed for m
 [Scene3D Stack]           // 3D transformation matrices and meshes
 [Shader Table]            // WGSL shader programs and bindings
 [Section Offset Table]    // Quick section access for streaming
-[CRC-32]                  // 4 bytes - Integrity checksum
-[EOF Sentinel]            // 7 bytes - "XVGEOF"
+[CRC-32]                  // 4 bytes, big-endian; covers magic through final section
+[EOF Sentinel]            // 6 bytes - "XVGEOF"
 ```
 
 ### Section IDs
@@ -122,7 +122,7 @@ pub const SECTION_DELTAS: u8 = 23;
 ### Magic Bytes and Version
 
 - **Magic**: `XVG\x03` (4 bytes) - Version 1.0 "Tesseract Omega"
-- **Footer**: `XVGEOF` (7 bytes) - End-of-file sentinel
+- **Footer**: `XVGEOF` (6 bytes) - End-of-file sentinel
 
 ### Header Structure
 
@@ -132,11 +132,59 @@ Offset  Size  Type     Description
 0x04    2     uint16   Header Length (big-endian, allows future growth)
 0x06    2     uint16   Canvas Width (little-endian)
 0x08    2     uint16   Canvas Height (little-endian)
-0x0A    2     uint16   Flags (little-endian)
+0x0A    2     uint16   Reserved legacy flags (little-endian; v3 writers set zero)
 0x0C    4     uint32   Frame Count (little-endian)
 0x10    4     float32  Frame Rate (big-endian, 0.0 = variable rate)
 0x14    4     uint32   Feature Flags (big-endian)
 ```
+
+The minimum header length is 24 bytes. Readers must reject shorter headers and skip any
+extension bytes between the fixed 24-byte prefix and the section stream.
+
+### Section Record Framing
+
+After the header, the file contains zero or more records, followed by the checksum and
+footer. Each record is encoded as:
+
+```
+Offset  Size  Type     Description
+0x00    1     uint8    Section ID
+0x01    4     uint32   Payload length in bytes (little-endian)
+0x05    N     byte[N]  Payload
+```
+
+Section ID 0 is reserved because the header is stored in the fixed prefix; it must not
+appear as a section record. Writers emit at most one record for each ID and order records
+by ascending ID. Readers reject duplicate IDs, use checked arithmetic for lengths, and
+reject a record that extends into the checksum/footer. Readers skip IDs greater than 23
+without interpreting their payload. A single section payload may not exceed 512 MiB.
+
+Defined section payloads are UTF-8 JSON matching the corresponding structure below and
+the Rust public data model. Section 1 is a JSON metadata value; section 2 is an array of
+frames; section 3 is an array of `PathRecord`; section 4 is an array of assets. Other
+defined IDs contain the JSON value(s) associated with that section's type, except section
+12 (Custom), whose payload is opaque bytes and need not be JSON. JSON byte vectors are
+arrays of unsigned integers from 0 through 255. JSON-defined payloads must be valid
+UTF-8 JSON. A reader that maps a payload into a typed structure must reject values that
+cannot be represented by that structure; readers may preserve JSON sections without a
+local typed representation as opaque payloads. Writers serialize compact UTF-8 JSON
+with object keys in lexicographic order and reject non-finite numbers. Unknown IDs remain
+opaque and are skipped by readers that do not recognize them. The complete file and each
+section are limited to 512 MiB.
+
+When section 2 is present, its array length must equal the frame count in the header.
+
+The CRC-32 uses the standard IEEE CRC-32 algorithm over all bytes from offset 0 through
+the last section payload. Its 4-byte result is stored big-endian immediately before the
+6-byte `XVGEOF` footer. The footer is not included in the CRC.
+
+### Version Compatibility
+
+Writers emit `XVG\x03`. The Python package reads the legacy `XVG\x02` layout for
+inspection only and does not write v2. The former Python writer declared a 22-byte v2
+header while physically writing 24 bytes; the compatibility reader tolerates that known
+defect. Rust and other v3 readers reject v2 rather than guessing between undocumented
+legacy layouts.
 
 ### Feature Flags (32-bit bitfield)
 
@@ -477,4 +525,4 @@ export class XVGCRDTEngine {
 - **WASM**: Full Rust/WASM integration operational
 - **Desktop**: Tauri desktop app fully functional
 - **Mobile**: Responsive design with touch support
-- **Performance**: Production-ready optimization for all platforms 
+- **Performance**: Production-ready optimization for all platforms

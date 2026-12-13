@@ -571,48 +571,203 @@ pub struct File {
 }
 
 // ---- ENCODE / DECODE ----
+const V3_HEADER_LEN: usize = 24;
+const V3_CHECKSUM_LEN: usize = 4;
+const MAX_SECTION_LEN: usize = 512 * 1024 * 1024;
+const MAX_FILE_LEN: usize = MAX_SECTION_LEN;
+
+fn file_size_with_footer_fits(body_len: usize) -> bool {
+    body_len
+        .checked_add(V3_CHECKSUM_LEN + FOOTER.len())
+        .map_or(false, |file_len| file_len <= MAX_FILE_LEN)
+}
+
+fn append_json_section<T: Serialize>(out: &mut Vec<u8>, section_id: u8, value: &T) {
+    let canonical_value = serde_json::to_value(value).expect("XVG section values must serialize to JSON");
+    let payload = serde_json::to_vec(&canonical_value).expect("XVG section values must serialize to JSON");
+    assert!(payload.len() <= MAX_SECTION_LEN, "XVG section exceeds 512 MiB");
+    let record_end = out
+        .len()
+        .checked_add(5)
+        .and_then(|length| length.checked_add(payload.len()))
+        .expect("XVG file length overflow");
+    assert!(file_size_with_footer_fits(record_end), "XVG file exceeds 512 MiB");
+    let len = u32::try_from(payload.len()).expect("XVG section length exceeds v3 limit");
+    out.push(section_id);
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(&payload);
+}
+
+fn decode_json_section<T: serde::de::DeserializeOwned>(payload: &[u8]) -> anyhow::Result<T> {
+    anyhow::ensure!(payload.len() <= MAX_SECTION_LEN, "section exceeds 512 MiB");
+    Ok(serde_json::from_slice(payload)?)
+}
+
 impl File {
     pub fn encode(&self) -> Vec<u8> {
+        if !self.frames.is_empty() {
+            assert_eq!(
+                self.header.frame_count as usize,
+                self.frames.len(),
+                "XVG frame_count must match the encoded frame table",
+            );
+        }
         let mut out = Vec::new();
-        
-        // Magic header
+
+        // XVG_FULL_SPECIFICATION.md: fixed 24-byte header, followed by
+        // [section id: u8][payload length: u32 LE][UTF-8 JSON payload].
         out.extend_from_slice(&MAGIC);
-        
-        // Serialize with bincode
-        let data = bincode::serialize(self).unwrap();
-        out.extend_from_slice(&data);
-        
-        // CRC-32 for corruption detection
+        out.extend_from_slice(&(V3_HEADER_LEN as u16).to_be_bytes());
+        out.extend_from_slice(&self.header.width.to_le_bytes());
+        out.extend_from_slice(&self.header.height.to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // reserved legacy flags
+        out.extend_from_slice(&self.header.frame_count.to_le_bytes());
+        out.extend_from_slice(&self.header.frame_rate.to_be_bytes());
+        out.extend_from_slice(&self.header.flags.to_be_bytes()); // feature flags
+
+        if !self.json.is_null() {
+            append_json_section(&mut out, SECTION_JSON, &self.json);
+        }
+        if !self.frames.is_empty() {
+            append_json_section(&mut out, SECTION_FRAMES, &self.frames);
+        }
+        if !self.paths.is_empty() {
+            append_json_section(&mut out, SECTION_VECTOR, &self.paths);
+        }
+        if !self.assets.is_empty() {
+            append_json_section(&mut out, SECTION_RASTER, &self.assets);
+        }
+        if !self.sdf.is_empty() {
+            append_json_section(&mut out, SECTION_SDF, &self.sdf);
+        }
+        if !self.crdt.is_empty() {
+            append_json_section(&mut out, SECTION_CRDT, &self.crdt);
+        }
+        if !self.shaders.is_empty() {
+            append_json_section(&mut out, SECTION_SHADER, &self.shaders);
+        }
+        if !self.scene3d.is_empty() {
+            append_json_section(&mut out, SECTION_SCENE3D, &self.scene3d);
+        }
+        if !self.anim_curves.is_empty() {
+            append_json_section(&mut out, SECTION_ANIM_CURVES, &self.anim_curves);
+        }
+        if !self.audio_tracks.is_empty() {
+            append_json_section(&mut out, SECTION_AUDIO_TRACKS, &self.audio_tracks);
+        }
+        if !self.metadata.is_null() {
+            append_json_section(&mut out, SECTION_METADATA, &self.metadata);
+        }
+        if !self.font_subsets.is_empty() {
+            append_json_section(&mut out, SECTION_FONT_SUBSETS, &self.font_subsets);
+        }
+        if let Some(physics) = &self.physics {
+            append_json_section(&mut out, SECTION_PHYSICS_SNAPSHOTS, physics);
+        }
+        if !self.instancing.transforms.is_empty()
+            || !self.instancing.colors.is_empty()
+            || !self.instancing.custom_data.is_empty()
+        {
+            append_json_section(&mut out, SECTION_INSTANCING, &self.instancing);
+        }
+        if !self.effects.is_empty() {
+            append_json_section(&mut out, SECTION_EFFECTS, &self.effects);
+        }
+        if let Some(color_profile) = &self.color_profile {
+            append_json_section(&mut out, SECTION_COLOR_PROFILE, color_profile);
+        }
+        if !self.var_fonts.is_empty() {
+            append_json_section(&mut out, SECTION_VAR_FONTS, &self.var_fonts);
+        }
+        if let Some(lightfield) = &self.hdr_lightfield {
+            append_json_section(&mut out, SECTION_HDR_LIGHTFIELD, lightfield);
+        }
+        if !self.deltas.is_empty() {
+            append_json_section(&mut out, SECTION_DELTAS, &self.deltas);
+        }
+
+        // CRC-32 covers the magic, fixed header, and all section records.
         let crc = crc32fast::hash(&out);
         out.extend_from_slice(&crc.to_be_bytes());
-        
-        // Footer
         out.extend_from_slice(FOOTER);
-        
         out
     }
 
     pub fn decode(bytes: &[u8]) -> anyhow::Result<Self> {
-        use anyhow::ensure;
-        
         let len = bytes.len();
         let footer_len = FOOTER.len();
-        let crc_len = 4usize;
-        // minimum: MAGIC (4) + CRC (4) + FOOTER
-        ensure!(len >= 4 + crc_len + footer_len, "file too short");
-        ensure!(&bytes[len - footer_len..] == FOOTER, "missing footer");
-        
-        // Verify CRC
-        let crc_start = len - footer_len - crc_len;
+        anyhow::ensure!(len <= MAX_FILE_LEN, "file exceeds 512 MiB limit");
+        anyhow::ensure!(len >= V3_HEADER_LEN + V3_CHECKSUM_LEN + footer_len, "file too short");
+        anyhow::ensure!(bytes.starts_with(&MAGIC), "unsupported XVG magic or version");
+        anyhow::ensure!(&bytes[len - footer_len..] == FOOTER, "missing footer");
+
+        let crc_start = len - footer_len - V3_CHECKSUM_LEN;
         let crc_stored = u32::from_be_bytes([
             bytes[crc_start], bytes[crc_start + 1], bytes[crc_start + 2], bytes[crc_start + 3]
         ]);
         let crc_calc = crc32fast::hash(&bytes[..crc_start]);
-        ensure!(crc_stored == crc_calc, "crc mismatch");
-        
-        // Deserialize
-        let obj: Self = bincode::deserialize(&bytes[4..crc_start])?;
-        Ok(obj)
+        anyhow::ensure!(crc_stored == crc_calc, "crc mismatch");
+
+        let header_len = u16::from_be_bytes([bytes[4], bytes[5]]) as usize;
+        anyhow::ensure!(header_len >= V3_HEADER_LEN, "header shorter than v3 minimum");
+        anyhow::ensure!(header_len <= crc_start, "header extends beyond file payload");
+        let mut file = Self::default();
+        file.header.width = u16::from_le_bytes([bytes[6], bytes[7]]);
+        file.header.height = u16::from_le_bytes([bytes[8], bytes[9]]);
+        file.header.frame_count = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
+        file.header.frame_rate = f32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        file.header.flags = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+
+        let mut offset = header_len;
+        let mut seen = [false; 256];
+        while offset < crc_start {
+            anyhow::ensure!(crc_start - offset >= 5, "truncated section header");
+            let section_id = bytes[offset];
+            anyhow::ensure!(section_id != SECTION_HEADER, "section ID 0 is reserved");
+            anyhow::ensure!(!seen[section_id as usize], "duplicate section ID {section_id}");
+            seen[section_id as usize] = true;
+            let payload_len = u32::from_le_bytes([
+                bytes[offset + 1], bytes[offset + 2], bytes[offset + 3], bytes[offset + 4],
+            ]) as usize;
+            anyhow::ensure!(payload_len <= MAX_SECTION_LEN, "section exceeds 512 MiB limit");
+            offset += 5;
+            let payload_end = offset.checked_add(payload_len).ok_or_else(|| anyhow::anyhow!("section length overflow"))?;
+            anyhow::ensure!(payload_end <= crc_start, "section extends beyond payload");
+            let payload = &bytes[offset..payload_end];
+
+            match section_id {
+                SECTION_JSON => file.json = decode_json_section(payload)?,
+                SECTION_FRAMES => file.frames = decode_json_section(payload)?,
+                SECTION_VECTOR => file.paths = decode_json_section(payload)?,
+                SECTION_RASTER => file.assets = decode_json_section(payload)?,
+                SECTION_SDF => file.sdf = decode_json_section(payload)?,
+                SECTION_CRDT => file.crdt = decode_json_section(payload)?,
+                SECTION_SHADER => file.shaders = decode_json_section(payload)?,
+                SECTION_SCENE3D => file.scene3d = decode_json_section(payload)?,
+                SECTION_ANIM_CURVES => file.anim_curves = decode_json_section(payload)?,
+                SECTION_AUDIO_TRACKS => file.audio_tracks = decode_json_section(payload)?,
+                SECTION_METADATA => file.metadata = decode_json_section(payload)?,
+                SECTION_FONT_SUBSETS => file.font_subsets = decode_json_section(payload)?,
+                SECTION_PHYSICS_SNAPSHOTS => file.physics = Some(decode_json_section(payload)?),
+                SECTION_INSTANCING => file.instancing = decode_json_section(payload)?,
+                SECTION_EFFECTS => file.effects = decode_json_section(payload)?,
+                SECTION_COLOR_PROFILE => file.color_profile = Some(decode_json_section(payload)?),
+                SECTION_VAR_FONTS => file.var_fonts = decode_json_section(payload)?,
+                SECTION_HDR_LIGHTFIELD => file.hdr_lightfield = Some(decode_json_section(payload)?),
+                SECTION_DELTAS => file.deltas = decode_json_section(payload)?,
+                _ if section_id <= SECTION_DELTAS && section_id != SECTION_CUSTOM => {
+                    let _: serde_json::Value = decode_json_section(payload)?;
+                }
+                _ => {} // Unknown IDs are skipped by their validated length.
+            }
+            offset = payload_end;
+        }
+
+        anyhow::ensure!(offset == crc_start, "section stream does not end at checksum");
+        if seen[SECTION_FRAMES as usize] {
+            anyhow::ensure!(file.header.frame_count as usize == file.frames.len(), "frame count does not match frame table");
+        }
+        Ok(file)
     }
     
     // Helper methods for advanced features
@@ -922,5 +1077,80 @@ mod core_tests {
         let p = make_test_path();
         let g = compute_sdf_grid(&p.data, 32);
         assert_eq!(g.len(), 32*32);
+    }
+
+    fn refresh_fixture_crc(bytes: &mut [u8]) {
+        let crc_start = bytes.len() - FOOTER.len() - 4;
+        let crc = crc32fast::hash(&bytes[..crc_start]);
+        bytes[crc_start..crc_start + 4].copy_from_slice(&crc.to_be_bytes());
+    }
+
+    #[test]
+    fn v3_file_limit_includes_checksum_and_footer() {
+        let max_body = MAX_FILE_LEN - V3_CHECKSUM_LEN - FOOTER.len();
+        assert!(file_size_with_footer_fits(max_body));
+        assert!(!file_size_with_footer_fits(max_body + 1));
+        assert!(!file_size_with_footer_fits(usize::MAX));
+    }
+
+    #[test]
+    fn v3_matches_shared_python_golden_fixture() {
+        let fixture = include_bytes!("../../examples/out.xvg");
+        let decoded = File::decode(fixture).expect("decode shared v3 fixture");
+        assert_eq!(decoded.header.width, 320);
+        assert_eq!(decoded.header.height, 240);
+        assert_eq!(decoded.header.flags, 0x100);
+        assert_eq!(decoded.frames.len(), 1);
+        assert_eq!(decoded.frames[0].offset, 7);
+        assert_eq!(decoded.paths.len(), 1);
+        assert_eq!(decoded.paths[0].data, vec![1, 2, 3]);
+        assert_eq!(decoded.paths[0].tf[0], 1.0);
+        assert!(matches!(&decoded.assets[0].ty, &AssetType::ImagePng));
+        assert_eq!(decoded.assets[0].name, "tiny.png");
+        assert_eq!(decoded.assets[0].data.as_slice(), b"\x89PNG\r\n");
+        assert_eq!(decoded.json["title"], "shared-format-fixture");
+        assert_eq!(decoded.encode().as_slice(), fixture);
+    }
+
+    #[test]
+    fn v3_rejects_wrong_magic_even_when_crc_is_valid() {
+        let mut bytes = File::default().encode();
+        bytes[0] = b'Y';
+        refresh_fixture_crc(&mut bytes);
+        assert!(File::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn v3_rejects_corrupt_crc() {
+        let mut bytes = File::default().encode();
+        bytes[6] ^= 1;
+        assert!(File::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn v3_rejects_oversized_section_length_without_reading_payload() {
+        let mut bytes = File::default().encode();
+        let crc_start = bytes.len() - FOOTER.len() - 4;
+        bytes.truncate(crc_start);
+        bytes.push(SECTION_JSON);
+        bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_be_bytes());
+        bytes.extend_from_slice(FOOTER);
+        refresh_fixture_crc(&mut bytes);
+        assert!(File::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn v3_rejects_a_section_that_runs_into_the_checksum() {
+        let mut bytes = File::default().encode();
+        let crc_start = bytes.len() - FOOTER.len() - 4;
+        bytes.truncate(crc_start);
+        bytes.push(SECTION_JSON);
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.push(b'{');
+        bytes.extend_from_slice(&0u32.to_be_bytes());
+        bytes.extend_from_slice(FOOTER);
+        refresh_fixture_crc(&mut bytes);
+        assert!(File::decode(&bytes).is_err());
     }
 }
