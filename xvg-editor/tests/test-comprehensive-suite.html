@@ -221,7 +221,6 @@
         
         <div class="test-controls">
             <button id="run-tests" onclick="runAllTests()">Run All Tests</button>
-            <button id="run-specific" onclick="runSpecificTests()" disabled>Run Specific Tests</button>
             <button id="clear-results" onclick="clearResults()">Clear Results</button>
             <span id="test-status">Ready to run tests</span>
         </div>
@@ -241,7 +240,6 @@
     <script src="../pkg/xvg-utilities.js"></script>
     <script src="../pkg/xvg-tools.js"></script>
     <script src="../pkg/xvg-core.js"></script>
-    <script src="../pkg/xvg-engine-integration.js"></script>
 
     <script>
         // Initialize test framework
@@ -355,21 +353,7 @@
             });
         });
         
-        // Test 8: Engine Integration
-        testFramework.test('Engine Integration', async function() {
-            // Test if engine integration is available
-            this.assertNotNull(window.XVGEngineIntegration, 'XVGEngineIntegration should be available');
-            
-            // Test engine status indicators
-            this.assertNotNull(window.XVGEngineIntegration.prototype.initializeEngineStatusIndicators, 
-                'Engine status indicators should be available');
-            
-            // Test engine configuration UI
-            this.assertNotNull(window.XVGEngineIntegration.prototype.initializeEngineConfigurationUI, 
-                'Engine configuration UI should be available');
-        });
-        
-        // Test 9: WASM Integration
+        // Test 8: WASM Integration
         testFramework.test('WASM Integration', async function() {
             // Test WASM availability (may not be available in all environments)
             if (window.xvg_wasm) {
@@ -448,10 +432,6 @@
             }
         }
         
-        function runSpecificTests() {
-            // TODO: Implement specific test selection
-            console.log('Specific test selection not implemented yet');
-        }
         
         function clearResults() {
             document.getElementById('test-report').innerHTML = `

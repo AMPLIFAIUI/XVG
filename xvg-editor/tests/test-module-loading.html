@@ -34,7 +34,7 @@
             modules: {
                 utilities: { loaded: false, dependencies: [] },
                 engines: { loaded: false, dependencies: ['utilities'] },
-                core: { loaded: false, dependencies: ['utilities', 'engines'] },
+                core: { loaded: false, dependencies: ['utilities'] },
                 tools: { loaded: false, dependencies: ['utilities', 'core'] },
                 dom: { loaded: false, dependencies: [] }
             },
@@ -108,7 +108,6 @@
     
     <!-- Load modules with proper dependency management -->
     <script src="pkg/xvg-utilities.js" onload="window.XVGModuleLoader.markModuleLoaded('utilities')"></script>
-    <script src="pkg/xvg-engine-integration.js" onload="window.XVGModuleLoader.markModuleLoaded('engines')"></script>
     <script src="pkg/xvg-core.js" onload="window.XVGModuleLoader.markModuleLoaded('core')"></script>
     <script src="pkg/xvg-tools.js" onload="window.XVGModuleLoader.markModuleLoaded('tools')"></script>
     

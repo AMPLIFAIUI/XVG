@@ -186,15 +186,6 @@
                 resultsDiv.innerHTML += '<div class="test-result success">✅ XVGLayerSystem class found</div>';
             }
             
-            // Check for XVGEngineIntegration class
-            if (typeof XVGEngineIntegration !== 'function') {
-                log('❌ XVGEngineIntegration class not found', 'error');
-                resultsDiv.innerHTML += '<div class="test-result error">❌ XVGEngineIntegration class not found</div>';
-            } else {
-                log('✅ XVGEngineIntegration class found', 'success');
-                resultsDiv.innerHTML += '<div class="test-result success">✅ XVGEngineIntegration class found</div>';
-            }
-            
             // Test for duplicate class declarations by checking if we can create instances
             try {
                 const panTool = new PanTool();

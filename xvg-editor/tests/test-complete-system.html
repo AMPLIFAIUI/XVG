@@ -76,9 +76,6 @@
     </div>
     
     <div class="test-section">
-        <h2>5. Engine Integration</h2>
-        <button onclick="testEngineIntegration()">Test Engines</button>
-        <div id="engine-result"></div>
     </div>
     
     <div class="test-section">
@@ -296,42 +293,7 @@
             }
         }
         
-        // Test 5: Engine Integration
-        function testEngineIntegration() {
-            console.log('=== Testing Engine Integration ===');
-            
-            try {
-                if (!window.xvgEngineIntegration) {
-                    throw new Error('Engine integration not found');
-                }
-                
-                const engines = window.xvgEngineIntegration.getAllEngines();
-                const engineNames = Object.keys(engines);
-                
-                console.log('Available engines:', engineNames);
-                
-                let enginesWorking = 0;
-                for (const [name, engine] of Object.entries(engines)) {
-                    if (engine && engine.initialized) {
-                        enginesWorking++;
-                        console.log(`Engine ${name}: initialized`);
-                    } else {
-                        console.log(`Engine ${name}: not initialized`);
-                    }
-                }
-                
-                if (enginesWorking > 0) {
-                    showResult('engine-result', `✅ Engine integration working: ${enginesWorking}/${engineNames.length} engines`, 'success');
-                } else {
-                    showResult('engine-result', '⚠️ Engine integration available but no engines initialized', 'warning');
-                }
-                
-            } catch (error) {
-                showResult('engine-result', `❌ Engine test failed: ${error.message}`, 'error');
-            }
-        }
-        
-        // Test 6: Global Functions
+        // Test 5: Global Functions
         function testGlobalFunctions() {
             console.log('=== Testing Global Functions ===');
             
@@ -405,7 +367,6 @@
             setTimeout(() => testCanvasInitialization(), 200);
             setTimeout(() => testToolSystem(), 300);
             setTimeout(() => testLayerSystem(), 400);
-            setTimeout(() => testEngineIntegration(), 500);
             setTimeout(() => testGlobalFunctions(), 600);
             setTimeout(() => testEventSystem(), 700);
             

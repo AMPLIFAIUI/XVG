@@ -449,7 +449,7 @@ class XVGAssetManager {
   }
 
   /**
-   * Compress assets (placeholder for actual compression)
+   * Use a prebuilt WebP asset when available
    */
   async compressAsset(assetPath, options = {}) {
     if (!this.compressionEnabled) return assetPath;

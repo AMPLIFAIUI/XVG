@@ -1,9 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::Manager;
-use xvg_core::*;
 use std::sync::Arc;
+use tauri::Manager;
 use tokio::sync::Mutex;
+use xvg_core::*;
 
 mod xvg_bridge;
 
@@ -16,7 +16,7 @@ async fn main() {
     let shader_engine = Arc::new(Mutex::new(WGSLShaderEngine::new()));
     let scene_engine = Arc::new(Mutex::new(Scene3DEngine::new()));
     let crdt_engine = Arc::new(Mutex::new(CRDTEngine::new(1)));
-    
+
     // Create XVG bridge
     let bridge = Arc::new(XVGBridge::new(
         sdf_engine,
@@ -45,9 +45,7 @@ async fn main() {
             xvg_bridge::update_canvas_size,
             xvg_bridge::get_engine_status
         ])
-        .setup(|app| {
-            Ok(())
-        })
+        .setup(|app| Ok(()))
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

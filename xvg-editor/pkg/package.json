@@ -48,7 +48,6 @@
     "xvg-core.js",
     "xvg-tools.js",
     "xvg-utilities.js",
-    "xvg-engine-integration.js",
     "index.html",
     "styles.css",
     "server.js",

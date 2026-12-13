@@ -362,28 +362,12 @@
         
         function updateAssetList(stats) {
             const assetListContent = document.getElementById('asset-list-content');
-            
-            // This would be populated with actual asset data
-            const mockAssets = [
-                { name: 'xvgicon.png', status: 'loaded', size: '2.3KB', loadTime: '45ms' },
-                { name: 'icons8-add-100.png', status: 'cached', size: '1.2KB', loadTime: '12ms' },
-                { name: 'sunset.jpg', status: 'loaded', size: '156KB', loadTime: '234ms' },
-                { name: 'gold4.png', status: 'loading', size: '8.7KB', loadTime: '0ms' }
-            ];
-            
-            assetListContent.innerHTML = mockAssets.map(asset => `
-                <div class="asset-item">
-                    <div class="asset-info">
-                        <div class="asset-name">${asset.name}</div>
-                        <div class="asset-details">${asset.size} • ${asset.loadTime}</div>
-                    </div>
-                    <div class="asset-status status-${asset.status}">
-                        ${asset.status.toUpperCase()}
-                    </div>
-                </div>
-            `).join('');
+            const trackedCount = stats.cacheSize + stats.preloadedCount;
+            assetListContent.innerHTML = trackedCount > 0
+                ? `<div class="asset-item"><div class="asset-info"><div class="asset-name">${trackedCount} tracked asset${trackedCount === 1 ? '' : 's'}</div><div class="asset-details">Detailed inventory is not exposed by the asset manager.</div></div><div class="asset-status status-loaded">TRACKED</div></div>`
+                : '<div class="asset-item"><div class="asset-info"><div class="asset-name">No tracked assets</div><div class="asset-details">Load assets to populate this dashboard.</div></div></div>';
         }
-        
+
         function updateRecommendations(stats) {
             const recommendationsContent = document.getElementById('recommendations-content');
             const recommendations = [];

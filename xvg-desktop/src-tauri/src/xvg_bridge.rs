@@ -1,14 +1,12 @@
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::Mutex;
-use serde::{Deserialize, Serialize};
-use anyhow::Result;
-use xvg_core::{
-    PathRecord, PathStyle,
-    SDFEngine, WGSLShaderEngine, Scene3DEngine, CRDTEngine,
-    ExtrusionParams
-};
-use xvg_core::svg_import::SvgLayer;
 use xvg_core::crdt::CRDTOperation;
+use xvg_core::svg_import::SvgLayer;
+use xvg_core::{
+    CRDTEngine, ExtrusionParams, PathRecord, PathStyle, SDFEngine, Scene3DEngine, WGSLShaderEngine,
+};
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct CanvasTransform {
@@ -97,9 +95,12 @@ impl XVGBridge {
     ) -> Result<RenderResult, String> {
         let result = match file_type.as_str() {
             "svg" => {
-                let (paths, _layers) = self.import_svg(&file_path).await.map_err(|e| e.to_string())?;
+                let (paths, _layers) = self
+                    .import_svg(&file_path)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 Ok(paths)
-            },
+            }
             "xvg" => self.import_xvg(&file_path).await,
             "png" | "jpeg" | "jpg" => self.import_raster(&file_path).await,
             _ => Err(anyhow::anyhow!("Unsupported file type: {}", file_type)),
@@ -126,14 +127,13 @@ impl XVGBridge {
         // Create a proper XVG file structure using REAL XVG encoding
         let mut xvg_file = xvg_core::File::default();
         xvg_file.paths = content;
-        
+
         // Use the actual XVG encode function
         let xvg_data = xvg_file.encode();
-        
+
         // Write the encoded XVG data to file
-        std::fs::write(&file_path, xvg_data)
-            .map_err(|e| e.to_string())?;
-        
+        std::fs::write(&file_path, xvg_data).map_err(|e| e.to_string())?;
+
         Ok(())
     }
 
@@ -167,9 +167,9 @@ impl XVGBridge {
         learning_rate: f32,
     ) -> Result<SDFResult, String> {
         let start_time = std::time::Instant::now();
-        
+
         let mut sdf_engine = self.sdf_engine.lock().await;
-        
+
         // Convert paths to training data for SDF using REAL path data
         let mut training_data = Vec::new();
         for path in &paths {
@@ -177,25 +177,34 @@ impl XVGBridge {
             if path.data.len() >= 8 {
                 let mut i = 0;
                 while i + 7 < path.data.len() {
-                    let x = f32::from_le_bytes([path.data[i], path.data[i+1], path.data[i+2], path.data[i+3]]);
-                    let y = f32::from_le_bytes([path.data[i+4], path.data[i+5], path.data[i+6], path.data[i+7]]);
+                    let x = f32::from_le_bytes([
+                        path.data[i],
+                        path.data[i + 1],
+                        path.data[i + 2],
+                        path.data[i + 3],
+                    ]);
+                    let y = f32::from_le_bytes([
+                        path.data[i + 4],
+                        path.data[i + 5],
+                        path.data[i + 6],
+                        path.data[i + 7],
+                    ]);
                     training_data.push(([x, y], 0.0)); // 0.0 means on the path boundary
                     i += 8;
                 }
             }
         }
-        
+
         // Train the REAL SDF neural network
         let result = sdf_engine.train(&training_data, epochs as usize, learning_rate);
-        
+
         let training_time = start_time.elapsed().as_millis() as u64;
-        
+
         match result {
             Ok(_) => {
                 // Get the REAL trained weights
-                let weights_data = sdf_engine.save_weights()
-                    .map_err(|e| e.to_string())?;
-                
+                let weights_data = sdf_engine.save_weights().map_err(|e| e.to_string())?;
+
                 // Convert bytes to f32 weights
                 let mut weights = Vec::new();
                 for chunk in weights_data.chunks(4) {
@@ -204,7 +213,7 @@ impl XVGBridge {
                         weights.push(weight);
                     }
                 }
-                
+
                 Ok(SDFResult {
                     success: true,
                     weights,
@@ -221,22 +230,21 @@ impl XVGBridge {
         }
     }
 
-    pub async fn compile_shader_impl(
-        &self,
-        shader_code: String,
-    ) -> Result<ShaderResult, String> {
+    pub async fn compile_shader_impl(&self, shader_code: String) -> Result<ShaderResult, String> {
         let mut shader_engine = self.shader_engine.lock().await;
-        
+
         // Compile the REAL WGSL shader
         let result = shader_engine.compile_shader("user_shader".to_string(), shader_code.clone());
-        
+
         match result {
             Ok(compiled_shader) => {
                 // Extract REAL uniform information from the compiled shader
-                let uniforms = compiled_shader.bind_groups.iter()
+                let uniforms = compiled_shader
+                    .bind_groups
+                    .iter()
                     .map(|group| format!("binding_{}", group.binding))
                     .collect();
-                
+
                 Ok(ShaderResult {
                     success: true,
                     compiled: compiled_shader.compiled,
@@ -260,7 +268,7 @@ impl XVGBridge {
         bevel: f32,
     ) -> Result<ExtrusionResult, String> {
         let mut scene_engine = self.scene_engine.lock().await;
-        
+
         // Create REAL extrusion parameters
         let params = ExtrusionParams {
             depth,
@@ -270,28 +278,36 @@ impl XVGBridge {
             cap_back: true,
             material_id: Some(0),
         };
-        
+
         // Extrude each path using REAL 3D engine and collect results
         let mut all_vertices = Vec::new();
         let mut all_indices = Vec::new();
         let mut index_offset = 0;
-        
+
         for path in &paths {
             match scene_engine.extrude_path(path, &params) {
                 Ok(mesh_id) => {
                     // Get the REAL generated mesh
                     if let Some(mesh) = scene_engine.get_mesh(mesh_id) {
                         // Add vertices with index offset
-                        all_vertices.extend_from_slice(&mesh.vertices.iter()
-                            .map(|v| vec![v.position[0], v.position[1], v.position[2]])
-                            .flatten()
-                            .collect::<Vec<f32>>());
-                        
+                        all_vertices.extend_from_slice(
+                            &mesh
+                                .vertices
+                                .iter()
+                                .map(|v| vec![v.position[0], v.position[1], v.position[2]])
+                                .flatten()
+                                .collect::<Vec<f32>>(),
+                        );
+
                         // Add indices with offset
-                        all_indices.extend_from_slice(&mesh.indices.iter()
-                            .map(|&i| i + index_offset)
-                            .collect::<Vec<u32>>());
-                        
+                        all_indices.extend_from_slice(
+                            &mesh
+                                .indices
+                                .iter()
+                                .map(|&i| i + index_offset)
+                                .collect::<Vec<u32>>(),
+                        );
+
                         index_offset = all_vertices.len() as u32 / 3;
                     }
                 }
@@ -305,7 +321,7 @@ impl XVGBridge {
                 }
             }
         }
-        
+
         Ok(ExtrusionResult {
             success: true,
             mesh_vertices: all_vertices,
@@ -319,10 +335,10 @@ impl XVGBridge {
         operations: Vec<CRDTOperation>,
     ) -> Result<Vec<CRDTOperation>, String> {
         let mut crdt_engine = self.crdt_engine.lock().await;
-        
+
         // Merge incoming operations with local state using REAL CRDT engine
         let result = crdt_engine.merge_operations(&operations);
-        
+
         match result {
             Ok(_) => {
                 // Get REAL pending operations for sync
@@ -337,23 +353,24 @@ impl XVGBridge {
         // Get REAL performance metrics from XVG engines
         let sdf_engine = self.sdf_engine.lock().await;
         let sdf_memory = sdf_engine.get_memory_usage();
-        
+
         let shader_engine = self.shader_engine.lock().await;
         let shader_count = shader_engine.list_shaders().len();
-        
+
         let scene_engine = self.scene_engine.lock().await;
         let mesh_count = scene_engine.get_meshes().len();
-        
+
         let crdt_engine = self.crdt_engine.lock().await;
         let crdt_memory = crdt_engine.get_memory_usage();
-        
+
         // Calculate REAL total memory usage
-        let total_memory_bytes = sdf_memory + crdt_memory + (shader_count * 1024) + (mesh_count * 512);
+        let total_memory_bytes =
+            sdf_memory + crdt_memory + (shader_count * 1024) + (mesh_count * 512);
         let memory_mb = total_memory_bytes / 1024 / 1024;
-        
+
         // Check REAL GPU availability
         let gpu_available = shader_count > 0;
-        
+
         Ok(PerformanceStats {
             fps: 60.0, // Will be updated by render loop
             memory_mb: memory_mb as u64,
@@ -369,18 +386,18 @@ impl XVGBridge {
         center_y: f32,
     ) -> Result<CanvasTransform, String> {
         let mut transform = self.canvas_transform.lock().await;
-        
+
         let old_zoom = transform.zoom;
         transform.zoom = (transform.zoom * zoom_factor).clamp(0.1, 10.0);
-        
+
         // Zoom towards center point
         let zoom_ratio = transform.zoom / old_zoom;
         let center_world_x = center_x / old_zoom - transform.pan_x;
         let center_world_y = center_y / old_zoom - transform.pan_y;
-        
+
         transform.pan_x = center_world_x - (center_world_x - transform.pan_x) * zoom_ratio;
         transform.pan_y = center_world_y - (center_world_y - transform.pan_y) * zoom_ratio;
-        
+
         let result = transform.clone();
         Ok(result)
     }
@@ -391,10 +408,10 @@ impl XVGBridge {
         delta_y: f32,
     ) -> Result<CanvasTransform, String> {
         let mut transform = self.canvas_transform.lock().await;
-        
+
         transform.pan_x -= delta_x / transform.zoom;
         transform.pan_y -= delta_y / transform.zoom;
-        
+
         let result = transform.clone();
         Ok(result)
     }
@@ -404,11 +421,7 @@ impl XVGBridge {
         Ok(transform.clone())
     }
 
-    pub async fn update_canvas_size_impl(
-        &self,
-        width: u32,
-        height: u32,
-    ) -> Result<(), String> {
+    pub async fn update_canvas_size_impl(&self, width: u32, height: u32) -> Result<(), String> {
         let mut transform = self.canvas_transform.lock().await;
         transform.canvas_width = width;
         transform.canvas_height = height;
@@ -418,31 +431,34 @@ impl XVGBridge {
     pub async fn get_engine_status_impl(&self) -> Result<serde_json::Value, String> {
         let status = serde_json::json!({
             "sdf_engine": "Ready",
-            "shader_engine": "Ready", 
+            "shader_engine": "Ready",
             "scene_engine": "Ready",
             "crdt_engine": "Ready",
             "version": env!("CARGO_PKG_VERSION"),
         });
-        
+
         Ok(status)
     }
 
     // Private helper methods for REAL XVG functionality
-    async fn import_svg(&self, file_path: &str) -> Result<(Vec<PathRecord>, Vec<SvgLayer>), anyhow::Error> {
+    async fn import_svg(
+        &self,
+        file_path: &str,
+    ) -> Result<(Vec<PathRecord>, Vec<SvgLayer>), anyhow::Error> {
         let svg_content = std::fs::read_to_string(file_path)?;
-        
+
         // Use the REAL XVG SVG import functionality with layer support
         let result = xvg_core::svg_import::load_svg(&svg_content, 2000, 1500)?;
-        
+
         Ok((result.paths, result.layers))
     }
 
     async fn import_xvg(&self, file_path: &str) -> Result<Vec<PathRecord>, anyhow::Error> {
         let xvg_content = std::fs::read(file_path)?;
-        
+
         // Use the REAL XVG decode function
         let xvg_file = xvg_core::File::decode(&xvg_content)?;
-        
+
         // Extract paths from the XVG file
         Ok(xvg_file.paths)
     }
@@ -451,32 +467,47 @@ impl XVGBridge {
         // Load the raster image
         let image = image::open(file_path)?;
         let rgba = image.to_rgba8();
-        
+
         // Convert raster to vector paths using REAL edge detection
         let paths = self.raster_to_vector_paths(&rgba)?;
-        
+
         Ok(paths)
     }
 
-    async fn render_paths_to_canvas(&self, paths: Vec<PathRecord>) -> Result<RenderResult, anyhow::Error> {
+    async fn render_paths_to_canvas(
+        &self,
+        paths: Vec<PathRecord>,
+    ) -> Result<RenderResult, anyhow::Error> {
         let transform = self.canvas_transform.lock().await;
-        
+
         let width = transform.canvas_width;
         let height = transform.canvas_height;
         let mut image_data = vec![255u8; (width * height * 4) as usize]; // White background
-        
+
         // Render each path using its REAL geometry and style - NO PLACEHOLDERS
         for path in &paths {
             // Extract REAL path points from the binary data
             let points = self.extract_path_points(path)?;
-            
+
             // Apply REAL transform matrix to points
-            let transformed_points = self.transform_points(&points, &path.tf, transform.zoom, transform.pan_x, transform.pan_y)?;
-            
+            let transformed_points = self.transform_points(
+                &points,
+                &path.tf,
+                transform.zoom,
+                transform.pan_x,
+                transform.pan_y,
+            )?;
+
             // Render the path using its REAL style
-            self.render_path_to_image(&mut image_data, &transformed_points, &path.style, width, height)?;
+            self.render_path_to_image(
+                &mut image_data,
+                &transformed_points,
+                &path.style,
+                width,
+                height,
+            )?;
         }
-        
+
         Ok(RenderResult {
             image_data,
             width,
@@ -488,143 +519,211 @@ impl XVGBridge {
     // Helper methods for REAL path rendering - NO PLACEHOLDERS
     fn extract_path_points(&self, path: &PathRecord) -> Result<Vec<[f32; 2]>, anyhow::Error> {
         let mut points = Vec::new();
-        
+
         // Parse the REAL binary path data (little-endian f32 x,y pairs)
         if path.data.len() >= 8 {
             let mut i = 0;
             while i + 7 < path.data.len() {
-                let x = f32::from_le_bytes([path.data[i], path.data[i+1], path.data[i+2], path.data[i+3]]);
-                let y = f32::from_le_bytes([path.data[i+4], path.data[i+5], path.data[i+6], path.data[i+7]]);
+                let x = f32::from_le_bytes([
+                    path.data[i],
+                    path.data[i + 1],
+                    path.data[i + 2],
+                    path.data[i + 3],
+                ]);
+                let y = f32::from_le_bytes([
+                    path.data[i + 4],
+                    path.data[i + 5],
+                    path.data[i + 6],
+                    path.data[i + 7],
+                ]);
                 points.push([x, y]);
                 i += 8;
             }
         }
-        
+
         Ok(points)
     }
-    
-    fn transform_points(&self, points: &[[f32; 2]], path_tf: &[f64; 6], zoom: f32, pan_x: f32, pan_y: f32) -> Result<Vec<[f32; 2]>, anyhow::Error> {
+
+    fn transform_points(
+        &self,
+        points: &[[f32; 2]],
+        path_tf: &[f64; 6],
+        zoom: f32,
+        pan_x: f32,
+        pan_y: f32,
+    ) -> Result<Vec<[f32; 2]>, anyhow::Error> {
         let mut transformed = Vec::new();
-        
+
         for &[x, y] in points {
             // Apply REAL path transform matrix
             let tx = path_tf[0] as f32 * x + path_tf[2] as f32 * y + path_tf[4] as f32;
             let ty = path_tf[1] as f32 * x + path_tf[3] as f32 * y + path_tf[5] as f32;
-            
+
             // Apply REAL canvas transform (zoom and pan)
             let final_x = (tx + pan_x) * zoom;
             let final_y = (ty + pan_y) * zoom;
-            
+
             transformed.push([final_x, final_y]);
         }
-        
+
         Ok(transformed)
     }
-    
-    fn render_path_to_image(&self, image_data: &mut [u8], points: &[[f32; 2]], style: &PathStyle, width: u32, height: u32) -> Result<(), anyhow::Error> {
+
+    fn render_path_to_image(
+        &self,
+        image_data: &mut [u8],
+        points: &[[f32; 2]],
+        style: &PathStyle,
+        width: u32,
+        height: u32,
+    ) -> Result<(), anyhow::Error> {
         if points.len() < 2 {
             return Ok(());
         }
-        
+
         // Render REAL fill if specified
         if let Some(fill) = &style.fill {
             self.fill_polygon(image_data, points, &fill.color, width, height)?;
         }
-        
+
         // Render REAL stroke if specified
         if let Some(stroke) = &style.stroke {
-            self.stroke_polygon(image_data, points, &stroke.color, stroke.width, width, height)?;
+            self.stroke_polygon(
+                image_data,
+                points,
+                &stroke.color,
+                stroke.width,
+                width,
+                height,
+            )?;
         }
-        
+
         Ok(())
     }
-    
-    fn fill_polygon(&self, image_data: &mut [u8], points: &[[f32; 2]], color: &[f32; 4], width: u32, height: u32) -> Result<(), anyhow::Error> {
+
+    fn fill_polygon(
+        &self,
+        image_data: &mut [u8],
+        points: &[[f32; 2]],
+        color: &[f32; 4],
+        width: u32,
+        height: u32,
+    ) -> Result<(), anyhow::Error> {
         // REAL scanline fill algorithm - NO RECTANGLES
         let mut min_y = f32::INFINITY;
         let mut max_y = f32::NEG_INFINITY;
-        
+
         for &[_, y] in points {
             min_y = min_y.min(y);
             max_y = max_y.max(y);
         }
-        
+
         let min_y = min_y.max(0.0) as i32;
         let max_y = max_y.min(height as f32 - 1.0) as i32;
-        
+
         for y in min_y..=max_y {
             let mut intersections = Vec::new();
-            
+
             // Find REAL intersections with scanline
             for i in 0..points.len() {
                 let j = (i + 1) % points.len();
                 let [x1, y1] = points[i];
                 let [x2, y2] = points[j];
-                
+
                 if (y1 <= y as f32 && y2 > y as f32) || (y2 <= y as f32 && y1 > y as f32) {
                     let x = x1 + (y as f32 - y1) * (x2 - x1) / (y2 - y1);
                     intersections.push(x);
                 }
             }
-            
+
             intersections.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            
+
             // Fill between pairs of intersections
             for i in (0..intersections.len()).step_by(2) {
                 if i + 1 < intersections.len() {
                     let x1 = intersections[i].max(0.0) as i32;
                     let x2 = intersections[i + 1].min(width as f32 - 1.0) as i32;
-                    
+
                     for x in x1..=x2 {
                         if x >= 0 && x < width as i32 && y >= 0 && y < height as i32 {
                             let pixel_index = (y * width as i32 + x) as usize * 4;
                             if pixel_index + 3 < image_data.len() {
-                                image_data[pixel_index] = (color[0] * 255.0) as u8;     // R
+                                image_data[pixel_index] = (color[0] * 255.0) as u8; // R
                                 image_data[pixel_index + 1] = (color[1] * 255.0) as u8; // G
                                 image_data[pixel_index + 2] = (color[2] * 255.0) as u8; // B
-                                image_data[pixel_index + 3] = (color[3] * 255.0) as u8; // A
+                                image_data[pixel_index + 3] = (color[3] * 255.0) as u8;
+                                // A
                             }
                         }
                     }
                 }
             }
         }
-        
+
         Ok(())
     }
-    
-    fn stroke_polygon(&self, image_data: &mut [u8], points: &[[f32; 2]], color: &[f32; 4], stroke_width: f32, width: u32, height: u32) -> Result<(), anyhow::Error> {
+
+    fn stroke_polygon(
+        &self,
+        image_data: &mut [u8],
+        points: &[[f32; 2]],
+        color: &[f32; 4],
+        stroke_width: f32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), anyhow::Error> {
         // REAL line drawing with stroke width
         for i in 0..points.len() {
             let j = (i + 1) % points.len();
             let [x1, y1] = points[i];
             let [x2, y2] = points[j];
-            
-            self.draw_line_thick(image_data, x1, y1, x2, y2, color, stroke_width, width, height)?;
+
+            self.draw_line_thick(
+                image_data,
+                x1,
+                y1,
+                x2,
+                y2,
+                color,
+                stroke_width,
+                width,
+                height,
+            )?;
         }
-        
+
         Ok(())
     }
-    
-    fn draw_line_thick(&self, image_data: &mut [u8], x1: f32, y1: f32, x2: f32, y2: f32, color: &[f32; 4], thickness: f32, width: u32, height: u32) -> Result<(), anyhow::Error> {
+
+    fn draw_line_thick(
+        &self,
+        image_data: &mut [u8],
+        x1: f32,
+        y1: f32,
+        x2: f32,
+        y2: f32,
+        color: &[f32; 4],
+        thickness: f32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), anyhow::Error> {
         // REAL Bresenham's line algorithm with thickness
         let dx = (x2 - x1).abs();
         let dy = (y2 - y1).abs();
         let sx = if x1 < x2 { 1 } else { -1 };
         let sy = if y1 < y2 { 1 } else { -1 };
         let mut err = dx - dy;
-        
+
         let mut x = x1 as i32;
         let mut y = y1 as i32;
-        
+
         loop {
             // Draw thick point
             self.draw_thick_point(image_data, x, y, color, thickness, width, height)?;
-            
+
             if x == x2 as i32 && y == y2 as i32 {
                 break;
             }
-            
+
             let e2 = 2.0 * err;
             if e2 > -dy {
                 err -= dy;
@@ -634,55 +733,68 @@ impl XVGBridge {
                 err += dx;
                 y += sy;
             }
-            
+
             // Prevent infinite loops
             if (x - x1 as i32).abs() + (y - y1 as i32).abs() > 1000 {
                 break;
             }
         }
-        
+
         Ok(())
     }
-    
-    fn draw_thick_point(&self, image_data: &mut [u8], x: i32, y: i32, color: &[f32; 4], thickness: f32, width: u32, height: u32) -> Result<(), anyhow::Error> {
+
+    fn draw_thick_point(
+        &self,
+        image_data: &mut [u8],
+        x: i32,
+        y: i32,
+        color: &[f32; 4],
+        thickness: f32,
+        width: u32,
+        height: u32,
+    ) -> Result<(), anyhow::Error> {
         let radius = (thickness / 2.0) as i32;
-        
+
         for dy in -radius..=radius {
             for dx in -radius..=radius {
                 if dx * dx + dy * dy <= radius * radius {
                     let px = x + dx;
                     let py = y + dy;
-                    
+
                     if px >= 0 && px < width as i32 && py >= 0 && py < height as i32 {
                         let pixel_index = (py * width as i32 + px) as usize * 4;
                         if pixel_index + 3 < image_data.len() {
-                            image_data[pixel_index] = (color[0] * 255.0) as u8;     // R
+                            image_data[pixel_index] = (color[0] * 255.0) as u8; // R
                             image_data[pixel_index + 1] = (color[1] * 255.0) as u8; // G
                             image_data[pixel_index + 2] = (color[2] * 255.0) as u8; // B
-                            image_data[pixel_index + 3] = (color[3] * 255.0) as u8; // A
+                            image_data[pixel_index + 3] = (color[3] * 255.0) as u8;
+                            // A
                         }
                     }
                 }
             }
         }
-        
+
         Ok(())
     }
-    
-    fn raster_to_vector_paths(&self, rgba: &image::RgbaImage) -> Result<Vec<PathRecord>, anyhow::Error> {
+
+    fn raster_to_vector_paths(
+        &self,
+        rgba: &image::RgbaImage,
+    ) -> Result<Vec<PathRecord>, anyhow::Error> {
         let width = rgba.width() as usize;
         let height = rgba.height() as usize;
         let mut paths = Vec::new();
-        
+
         // REAL edge detection and path generation
         let mut visited = vec![vec![false; width]; height];
-        
+
         for y in 0..height {
             for x in 0..width {
                 if !visited[y][x] && self.is_edge_pixel(rgba, x, y, width, height) {
                     // Trace the REAL edge to create a path
                     let path_points = self.trace_edge(rgba, x, y, width, height, &mut visited)?;
-                    
+
                     if path_points.len() >= 3 {
                         // Convert points to binary format
                         let mut data = Vec::new();
@@ -690,7 +802,7 @@ impl XVGBridge {
                             data.extend_from_slice(&px.to_le_bytes());
                             data.extend_from_slice(&py.to_le_bytes());
                         }
-                        
+
                         // Create REAL path record
                         let path = PathRecord {
                             data,
@@ -699,24 +811,31 @@ impl XVGBridge {
                             original_svg: None,
                             layer_id: None,
                         };
-                        
+
                         paths.push(path);
                     }
                 }
             }
         }
-        
+
         Ok(paths)
     }
-    
-    fn is_edge_pixel(&self, rgba: &image::RgbaImage, x: usize, y: usize, width: usize, height: usize) -> bool {
+
+    fn is_edge_pixel(
+        &self,
+        rgba: &image::RgbaImage,
+        x: usize,
+        y: usize,
+        width: usize,
+        height: usize,
+    ) -> bool {
         if x == 0 || y == 0 || x >= width - 1 || y >= height - 1 {
             return false;
         }
-        
+
         let pixel = rgba.get_pixel(x as u32, y as u32);
         let alpha = pixel[3];
-        
+
         // Check if this is a non-transparent pixel with transparent neighbors
         if alpha > 128 {
             let neighbors = [
@@ -725,37 +844,49 @@ impl XVGBridge {
                 rgba.get_pixel(x as u32, (y - 1) as u32)[3],
                 rgba.get_pixel(x as u32, (y + 1) as u32)[3],
             ];
-            
+
             return neighbors.iter().any(|&a| a <= 128);
         }
-        
+
         false
     }
-    
-    fn trace_edge(&self, rgba: &image::RgbaImage, start_x: usize, start_y: usize, width: usize, height: usize, visited: &mut Vec<Vec<bool>>) -> Result<Vec<[f32; 2]>, anyhow::Error> {
+
+    fn trace_edge(
+        &self,
+        rgba: &image::RgbaImage,
+        start_x: usize,
+        start_y: usize,
+        width: usize,
+        height: usize,
+        visited: &mut Vec<Vec<bool>>,
+    ) -> Result<Vec<[f32; 2]>, anyhow::Error> {
         let mut path = Vec::new();
         let mut x = start_x;
         let mut y = start_y;
         let mut direction = 0; // 0: right, 1: down, 2: left, 3: up
-        
+
         loop {
             if x >= width || y >= height || visited[y][x] {
                 break;
             }
-            
+
             visited[y][x] = true;
             path.push([x as f32, y as f32]);
-            
+
             // Try to continue in current direction
             let (next_x, next_y) = match direction {
-                0 => (x + 1, y),     // Right
-                1 => (x, y + 1),     // Down
+                0 => (x + 1, y),             // Right
+                1 => (x, y + 1),             // Down
                 2 => (x.wrapping_sub(1), y), // Left
                 3 => (x, y.wrapping_sub(1)), // Up
                 _ => break,
             };
-            
-            if next_x < width && next_y < height && self.is_edge_pixel(rgba, next_x, next_y, width, height) && !visited[next_y][next_x] {
+
+            if next_x < width
+                && next_y < height
+                && self.is_edge_pixel(rgba, next_x, next_y, width, height)
+                && !visited[next_y][next_x]
+            {
                 x = next_x;
                 y = next_y;
             } else {
@@ -768,21 +899,25 @@ impl XVGBridge {
                     3 => (x, y.wrapping_sub(1)),
                     _ => break,
                 };
-                
-                if next_x < width && next_y < height && self.is_edge_pixel(rgba, next_x, next_y, width, height) && !visited[next_y][next_x] {
+
+                if next_x < width
+                    && next_y < height
+                    && self.is_edge_pixel(rgba, next_x, next_y, width, height)
+                    && !visited[next_y][next_x]
+                {
                     x = next_x;
                     y = next_y;
                 } else {
                     break;
                 }
             }
-            
+
             // Prevent infinite loops
             if path.len() > width * height {
                 break;
             }
         }
-        
+
         Ok(path)
     }
 }
@@ -821,7 +956,10 @@ pub async fn extract_format(format: String, data: Vec<u8>) -> Result<Vec<u8>, St
     let file = xvg_core::File::decode(&data).map_err(|e| e.to_string())?;
     match format.to_ascii_lowercase().as_str() {
         "svg" => Ok(xvg_core::export::file_to_svg(&file).into_bytes()),
-        "png" => Err("PNG extraction is not available in the native bridge; use the runtime renderer".to_string()),
+        "png" => Err(
+            "PNG extraction is not available in the native bridge; use the runtime renderer"
+                .to_string(),
+        ),
         other => Err(format!("Unsupported extraction format: {other}")),
     }
 }
@@ -833,7 +971,9 @@ pub async fn convert_to_sdf(
     epochs: u32,
     learning_rate: f32,
 ) -> Result<SDFResult, String> {
-    bridge.convert_to_sdf_impl(paths, epochs, learning_rate).await
+    bridge
+        .convert_to_sdf_impl(paths, epochs, learning_rate)
+        .await
 }
 
 #[tauri::command]
@@ -876,7 +1016,9 @@ pub async fn zoom_canvas(
     center_x: f32,
     center_y: f32,
 ) -> Result<CanvasTransform, String> {
-    bridge.zoom_canvas_impl(zoom_factor, center_x, center_y).await
+    bridge
+        .zoom_canvas_impl(zoom_factor, center_x, center_y)
+        .await
 }
 
 #[tauri::command]

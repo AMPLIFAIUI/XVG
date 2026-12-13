@@ -124,7 +124,7 @@ xvg-editor/
 │   ├── xvg-core.js        # Main application logic
 │   ├── xvg-tools.js       # Drawing and editing tools
 │   ├── xvg-utilities.js   # Utility functions
-│   ├── xvg-engine-integration.js # Engine integrations
+│   ├── xvg-core.js              # Canonical editor state and rendering integration
 │   └── server.js          # Development server
 ├── tests/                  # Test suite
 │   ├── test-framework.js  # Testing framework

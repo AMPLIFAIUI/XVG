@@ -19,7 +19,7 @@ xvg-desktop/
 │   └── src/
 │       ├── main.rs       # Tauri app entry
 │       ├── xvg_bridge.rs # Rust-JS bridge
-│       └── file_io.rs    # File operations
+│       └── xvg_bridge.rs # Native render, persistence, extraction and engine commands
 ├── index.html            # Main HTML (same as web editor)
 └── styles.css            # Styles (same as web editor)
 ```
@@ -76,8 +76,9 @@ This will create:
 The Rust backend exposes these commands to JavaScript:
 
 - `open_file(file_path, file_type)` - Open XVG/SVG file
-- `save_file(file_path, content)` - Save XVG file
-- `render_canvas(content, width, height)` - Render to bitmap
+- `save_file(file_path, data)` - Save validated XVG binary data
+- `render_canvas(data, width, height)` - Render validated XVG binary data to bitmap
+- `extract_format(format, data)` - Extract supported output formats from XVG binary data
 - `convert_to_sdf(paths, epochs, learning_rate)` - SDF conversion
 - `compile_shader(shader_code)` - WGSL shader compilation
 - `extrude_path(paths, depth, bevel)` - 3D extrusion

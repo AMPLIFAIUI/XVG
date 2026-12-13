@@ -79,7 +79,7 @@ class XVGTestAutomation {
     try {
       // For HTML tests, we'll use a headless browser approach
       // For now, we'll simulate test execution
-      const result = await this.simulateTestExecution(testFile);
+      const result = await this.executeTestFile(testFile);
       
       this.results.push({
         file: fileName,
@@ -107,67 +107,14 @@ class XVGTestAutomation {
   }
 
   /**
-   * Simulate test execution (placeholder for actual browser automation)
+   * Execute an HTML test file.
+   *
+   * Browser execution is intentionally not simulated: this harness has no
+   * browser driver dependency, so reporting fabricated passes would hide
+   * regressions. Run the HTML suites with the project's browser test command.
    */
-  async simulateTestExecution(testFile) {
-    // This is a placeholder - in a real implementation, you would:
-    // 1. Launch a headless browser (Puppeteer, Playwright, etc.)
-    // 2. Load the test file
-    // 3. Execute the tests
-    // 4. Capture results
-    
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        // Simulate test results
-        const isComprehensiveSuite = testFile.includes('comprehensive-suite');
-        const isWasmTest = testFile.includes('wasm');
-        
-        if (isComprehensiveSuite) {
-          resolve({
-            status: 'passed',
-            duration: Math.random() * 1000 + 500,
-            assertions: [
-              { passed: true, message: 'Module Loading System - PASSED' },
-              { passed: true, message: 'Canvas System - PASSED' },
-              { passed: true, message: 'Tool System - PASSED' },
-              { passed: true, message: 'Layer System - PASSED' },
-              { passed: true, message: 'Path System - PASSED' },
-              { passed: true, message: 'Utility Functions - PASSED' },
-              { passed: true, message: 'Global Functions - PASSED' },
-              { passed: true, message: 'Engine Integration - PASSED' },
-              { passed: true, message: 'WASM Integration - PASSED' },
-              { passed: true, message: 'Error Handling - PASSED' },
-              { passed: true, message: 'Performance - PASSED' },
-              { passed: true, message: 'Debug Functions - PASSED' }
-            ],
-            errors: [],
-            output: ['All tests passed successfully']
-          });
-        } else if (isWasmTest) {
-          resolve({
-            status: 'passed',
-            duration: Math.random() * 500 + 200,
-            assertions: [
-              { passed: true, message: 'WASM module loaded successfully' },
-              { passed: true, message: 'XVGFile class available' },
-              { passed: true, message: 'WASM methods accessible' }
-            ],
-            errors: [],
-            output: ['WASM test completed']
-          });
-        } else {
-          resolve({
-            status: 'passed',
-            duration: Math.random() * 300 + 100,
-            assertions: [
-              { passed: true, message: 'Test completed successfully' }
-            ],
-            errors: [],
-            output: ['Test passed']
-          });
-        }
-      }, Math.random() * 1000 + 500);
-    });
+  async executeTestFile(testFile) {
+    throw new Error(`HTML test execution requires a browser runner: ${testFile}`);
   }
 
   /**
@@ -185,7 +132,8 @@ class XVGTestAutomation {
     console.log(`Passed: ${passedTests}`);
     console.log(`Failed: ${failedTests}`);
     console.log(`Duration: ${totalDuration}ms`);
-    console.log(`Success Rate: ${((passedTests / totalTests) * 100).toFixed(1)}%`);
+    console.log(`Success Rate: ${totalTests ? ((passedTests / totalTests) * 100).toFixed(1) : '0.0'}%`);
+    if (failedTests > 0) process.exitCode = 1;
     
     // Generate JSON report
     const jsonReport = {
