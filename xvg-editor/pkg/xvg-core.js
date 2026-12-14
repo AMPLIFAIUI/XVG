@@ -2925,7 +2925,7 @@ const xvgCoreRuntime = (function () {
         }
     }
     
-    if (appState.isDrawing) {
+    if (appState.isDrawing && appState.drawingType !== 'polygon') {
       if (appState.drawingType === 'cut-freeform') {
         // Build cutter polygon from currentPath and apply via tools
         if (appState.currentPath.length >= 3) {
@@ -3039,7 +3039,7 @@ const xvgCoreRuntime = (function () {
       appState.resizeStart = null;
       appState.initialResizeState = null;
     }
-    appState.isDrawing = false;
+    if (appState.drawingType !== 'polygon') appState.isDrawing = false;
   }
 
   function handleDoubleClick() {
