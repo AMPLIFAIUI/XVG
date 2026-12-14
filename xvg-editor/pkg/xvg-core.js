@@ -931,14 +931,41 @@ const xvgCoreRuntime = (function () {
           globalCtx.moveTo(path.data[0], path.data[1]);
           for (let i = 2; i < path.data.length; i += 2) globalCtx.lineTo(path.data[i], path.data[i + 1]);
           // Close path if it's a polygon OR if it has a fill (fill requires closed path)
-          if (path.type === 'polygon' || (style.fill && style.fill.color && style.fill.color[3] > 0)) {
+          if (path.type === 'polygon' || (style.fill && ((style.fill.color && style.fill.color[3] > 0) || style.fill.gradient || style.fill.pattern))) {
             globalCtx.closePath();
           }
         }
 
         // Composite opacity support
         const compositeOpacity = typeof style.opacity === 'number' ? Math.max(0, Math.min(1, style.opacity)) : 1.0;
-        if (style.fill && style.fill.color && Array.isArray(style.fill.color) && style.fill.color.length >= 4 && style.fill.color[3] > 0) {
+        const effects = style.effects || {};
+        globalCtx.save();
+        if (Number(effects.blur) > 0) globalCtx.filter = `blur(${Math.min(64, Number(effects.blur))}px)`;
+        if (effects.shadow) {
+          globalCtx.shadowColor = effects.shadow.color || 'rgba(0,0,0,0.35)';
+          globalCtx.shadowBlur = Math.max(0, Number(effects.shadow.blur) || 0);
+          globalCtx.shadowOffsetX = Number(effects.shadow.x) || 0;
+          globalCtx.shadowOffsetY = Number(effects.shadow.y) || 0;
+        }
+        if (style.fill && style.fill.gradient) {
+          const data = path.data || [], xs = [], ys = [];
+          for (let i = 0; i + 1 < data.length; i += 2) { xs.push(data[i]); ys.push(data[i + 1]); }
+          const minX = xs.length ? Math.min(...xs) : 0, maxX = xs.length ? Math.max(...xs) : 1;
+          const minY = ys.length ? Math.min(...ys) : 0, maxY = ys.length ? Math.max(...ys) : 1;
+          const gradient = style.fill.gradient.type === 'radial'
+            ? globalCtx.createRadialGradient((minX + maxX) / 2, (minY + maxY) / 2, 0, (minX + maxX) / 2, (minY + maxY) / 2, Math.max(maxX - minX, maxY - minY) / 2 || 1)
+            : globalCtx.createLinearGradient(minX, minY, maxX || minX + 1, maxY || minY);
+          (style.fill.gradient.stops || []).forEach(stop => gradient.addColorStop(Math.max(0, Math.min(1, Number(stop.offset) || 0)), stop.color));
+          globalCtx.fillStyle = gradient; globalCtx.fill();
+        } else if (style.fill && style.fill.pattern) {
+          const pattern = style.fill.pattern, size = Math.max(2, Number(pattern.size) || 12);
+          const tile = document.createElement('canvas'); tile.width = tile.height = size;
+          const pctx = tile.getContext('2d');
+          pctx.fillStyle = pattern.background || '#ffffff'; pctx.fillRect(0, 0, size, size);
+          pctx.fillStyle = pattern.foreground || '#4A9B8F'; pctx.fillRect(0, 0, size / 2, size / 2); pctx.fillRect(size / 2, size / 2, size / 2, size / 2);
+          const fillPattern = globalCtx.createPattern(tile, 'repeat');
+          if (fillPattern) { globalCtx.fillStyle = fillPattern; globalCtx.fill(); }
+        } else if (style.fill && style.fill.color && Array.isArray(style.fill.color) && style.fill.color.length >= 4 && style.fill.color[3] > 0) {
           const [r, g, b, a] = style.fill.color; 
           const aa = Math.max(0, Math.min(1, a * compositeOpacity));
           globalCtx.fillStyle = `rgba(${r * 255},${g * 255},${b * 255},${aa})`; 
@@ -951,6 +978,7 @@ const xvgCoreRuntime = (function () {
           globalCtx.lineWidth = style.stroke.width || 2; 
           globalCtx.stroke();
         }
+        globalCtx.restore();
 
         if (isSelected) {
           try {
@@ -1579,7 +1607,7 @@ const xvgCoreRuntime = (function () {
    * ============================= */
   function setTool(tool) {
     appState.currentTool = tool;
-    const ids = ['select', 'grab', 'pen', 'line', 'rectangle', 'circle', 'polygon', 'text', 'eraser', 'cut-freeform', 'cut-box', 'move-cut-pieces'];
+    const ids = ['select', 'grab', 'pen', 'line', 'rectangle', 'circle', 'polygon', 'text', 'eraser', 'eyedropper', 'gradient', 'pattern', 'blur', 'shadow', 'cut-freeform', 'cut-box', 'move-cut-pieces'];
     ids.forEach(id => { const b = document.getElementById(`${id}-tool`); if (b) b.classList.toggle('active', id === tool); });
     if (globalCanvas) {
       if (tool === 'eraser') {
@@ -2661,6 +2689,31 @@ const xvgCoreRuntime = (function () {
     
     return { x: snappedX, y: snappedY };
   }
+
+  function applyVisualTool(tool, event) {
+    if (tool === 'eyedropper') {
+      if (!globalCtx || !globalCanvas) return false;
+      const rect = globalCanvas.getBoundingClientRect();
+      const px = Math.round(((event?.clientX ?? rect.left) - rect.left) * globalCanvas.width / rect.width);
+      const py = Math.round(((event?.clientY ?? rect.top) - rect.top) * globalCanvas.height / rect.height);
+      const pixel = globalCtx.getImageData(Math.max(0, Math.min(globalCanvas.width - 1, px)), Math.max(0, Math.min(globalCanvas.height - 1, py)), 1, 1).data;
+      appState.currentStyle.fill.color = [pixel[0] / 255, pixel[1] / 255, pixel[2] / 255, pixel[3] / 255];
+      showNotification('Fill color sampled', 'success'); return true;
+    }
+    const indices = (appState.selectedPaths || []).filter(index => appState.paths[index]);
+    if (!indices.length) { showNotification('Select an object before applying this effect', 'warning'); return false; }
+    pushUndo(`${tool} effect`);
+    indices.forEach(index => {
+      const path = appState.paths[index]; path.style = path.style || JSON.parse(JSON.stringify(appState.currentStyle));
+      path.style.effects = path.style.effects || {};
+      if (tool === 'gradient') path.style.fill = { ...(path.style.fill || {}), gradient: { type: 'linear', stops: [{ offset: 0, color: '#4A9B8F' }, { offset: 1, color: '#8B5CF6' }] } };
+      if (tool === 'pattern') path.style.fill = { ...(path.style.fill || {}), pattern: { size: 12, foreground: '#4A9B8F', background: '#E8F3F1' } };
+      if (tool === 'blur') path.style.effects.blur = Math.max(1, Number(path.style.effects.blur) || 0) + 2;
+      if (tool === 'shadow') path.style.effects.shadow = { x: 4, y: 4, blur: 8, color: 'rgba(0,0,0,0.35)' };
+    });
+    appState.isModified = true; renderCanvas(); showNotification(`${tool} applied`, 'success'); return true;
+  }
+
   function finishDrawing() {
     if (!appState.isDrawing) return;
     
@@ -2819,6 +2872,11 @@ const xvgCoreRuntime = (function () {
         case 'polygon': handlePolygonMouseDown(pos.x, pos.y, event); break;
         case 'text': startTextCreation(pos.x, pos.y); break;
         case 'eraser': startErasing(pos.x, pos.y); break;
+        case 'eyedropper': applyVisualTool('eyedropper', event); break;
+        case 'gradient': applyVisualTool('gradient', event); break;
+        case 'pattern': applyVisualTool('pattern', event); break;
+        case 'blur': applyVisualTool('blur', event); break;
+        case 'shadow': applyVisualTool('shadow', event); break;
       }
     } catch (error) {
       console.error('Error in mouse down handler:', error);
@@ -4437,8 +4495,8 @@ const xvgCoreRuntime = (function () {
   function toggleGridMode() { appState.grid.mode = appState.grid.mode === 'canvas' ? 'static' : 'canvas'; renderCanvas(); showNotification(`Grid mode: ${appState.grid.mode}`, 'info'); }
   function setSubtleGrid() { appState.grid.color = 'rgba(0,0,0,0.16)'; appState.grid.majorLineColor = 'rgba(50,50,50,0.35)'; appState.grid.minorLineColor = 'rgba(30,30,30,0.16)'; renderCanvas(); }
   function setNormalGrid() { appState.grid.color = 'rgba(0,0,0,0.3)'; appState.grid.majorLineColor = 'rgba(50,50,50,0.8)'; appState.grid.minorLineColor = 'rgba(30,30,30,0.4)'; renderCanvas(); }
-  function toggleRulers() { toggleRulersDisplay(); }
-  function toggleGuides() { toggleGuidesDisplay(); }
+  function toggleRulers() { appState.rulers.visible = !appState.rulers.visible; toggleRulersDisplay(); return appState.rulers.visible; }
+  function toggleGuides() { appState.guides.visible = !appState.guides.visible; toggleGuidesDisplay(); return appState.guides.visible; }
   function showPanel(panelName) { if (typeof window.showPanel === 'function' && window.showPanel !== showPanel) return window.showPanel(panelName); document.querySelectorAll('.tab-content').forEach(node => node.classList.remove('active')); document.getElementById(`${panelName}-tab`)?.classList.add('active'); }
   function openSDFPanel() { showPanel('sdf'); }
   function open3DPanel() { showPanel('3d'); }
