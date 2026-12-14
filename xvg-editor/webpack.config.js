@@ -8,7 +8,7 @@ const template = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8')
 
 module.exports = {
   entry: './src/index.js',
-  output: { path: path.resolve(__dirname, '../dist'), filename: 'main.js', clean: true, publicPath: '' },
+  output: { path: path.resolve(__dirname, '../dist'), filename: 'main.[contenthash:8].js', clean: true, publicPath: '' },
   experiments: { asyncWebAssembly: true },
   module: { rules: [{ test: /\.wasm$/, type: 'asset/resource' }, { test: /\.css$/i, use: ['style-loader', 'css-loader'] }] },
   plugins: [

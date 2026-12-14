@@ -9,7 +9,7 @@ function __xvg_loadImage(url, onload, onerror){
 // UI is for the xvg project and the rules are being followed.
 // path: /src/xvg-core.js
 
-(function () {
+const xvgCoreRuntime = (function () {
   'use strict';
   
   // Dynamic canvas sizing configuration
@@ -435,7 +435,8 @@ function __xvg_loadImage(url, onload, onerror){
     is3DNavigation: false,
     isCreatingText: false,
     textInput: '',
-    textPosition: null
+    textPosition: null,
+    tools: {}
   };
 
   // Standardize on selectedPaths - unified selection system
@@ -8908,6 +8909,25 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
     screenToCanvas, canvasToScreen
   });
 
+  // Canonical runtime facade used by modular tools, persistence,
+  // collaboration, utility validation, and legacy inline UI handlers.
+  // appState remains the single source of truth; this object provides only
+  // stable accessors and references to the already-defined core operations.
+  const xvgSystem = {
+    state: { appState, tools: appState.tools },
+    appState,
+    tools: appState.tools,
+    get canvas() {
+      return { element: globalCanvas, context: globalCtx, ready: Boolean(globalCanvas && globalCtx) };
+    },
+    renderCanvas,
+    initializeLayers,
+    updateLayerPathIndices,
+    screenToCanvas,
+    canvasToScreen
+  };
+  window.XVGSystem = xvgSystem;
+
   /* =============================
    * Boot
    * ============================= */
@@ -8923,3 +8943,5 @@ fn main(@location(0) coord: vec2<f32>) -> @location(0) vec4<f32> {
 
     });
 })();
+
+export { xvgCoreRuntime };

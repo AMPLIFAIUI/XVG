@@ -1,6 +1,7 @@
 import init, * as wasm from '../modules/xvg_wasm.js';
 import '../pkg/xvg-utilities.js';
-import '../pkg/xvg-core.js';
+import { xvgCoreRuntime } from '../pkg/xvg-core.js';
+void xvgCoreRuntime;
 import { initializeTools } from '../pkg/xvg-tools.js';
 import { initializeFileOperations } from '../pkg/xvg-file-operations.js';
 import { initializeCollaboration } from '../pkg/xvg-collaboration.js';
